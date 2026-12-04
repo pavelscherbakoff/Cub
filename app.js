@@ -4,7 +4,6 @@
 const CATS = ['Овощи и фрукты', 'Мясо и рыба', 'Молочное и яйца', 'Хлеб и выпечка', 'Бакалея',
   'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
 const UNITS = ['г', 'мл', 'шт', 'по вкусу'];
-const DEFAULT_MODEL = 'gemini-flash-latest';
 const LS_KEY = 'cub.v1';
 
 const SCHEMA = {
@@ -40,7 +39,7 @@ const SCHEMA = {
 // ---------- Хранилище ----------
 const blank = () => ({
   recipes: [], results: [], query: '', menu: {}, list: null, view: 'search',
-  settings: { key: '', model: DEFAULT_MODEL },
+  settings: { key: '', model: '' },
 });
 function load() {
   try {
@@ -53,6 +52,7 @@ function load() {
   return blank();
 }
 let S = load();
+if (S.settings.model === 'gemini-flash-latest') S.settings.model = ''; // старое значение по умолчанию → авто
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch (e) { toast('Не удалось сохранить: ' + e.message); }
@@ -121,65 +121,118 @@ function cleanRecipe(r) {
 }
 
 // ---------- Gemini ----------
+// Модели пробуются по очереди: если у одной кончился лимит или она перегружена — берём следующую.
+// Поиск Google на бесплатном тарифе есть у моделей 2.5, поэтому они первые.
+const SEARCH_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+const JSON_MODELS = ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest'];
+const chain = list => [...new Set([S.settings.model, ...list].filter(Boolean))];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+let lastModel = '';
+
 function explain(status, msg) {
   const m = String(msg || '');
   if (/location is not supported|not available in your country|User location/i.test(m))
     return 'Gemini недоступен в вашей стране. Включите VPN и попробуйте снова.';
-  if (/API key not valid|API_KEY_INVALID/i.test(m) || status === 403)
+  if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
     return 'Ключ Gemini не подходит. Проверьте его в настройках.';
-  if (status === 429) return 'Исчерпан бесплатный лимит Gemini. Подождите минуту (или до завтра) и попробуйте снова.';
-  if (status === 404) return `Модель «${S.settings.model}» не найдена. Поменяйте модель в настройках.`;
-  if (status === 503 || status === 500) return 'Gemini сейчас перегружен. Попробуйте ещё раз через минуту.';
-  return `Ошибка Gemini (${status}): ${m}`;
+  if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
+  if (status === 404) return 'Модель не найдена. Очистите поле «Модель» в настройках.';
+  if (status === 503 || status === 500) return 'Серверы Gemini сейчас перегружены (все модели). Попробуйте через пару минут.';
+  if (status === -1) return 'Gemini вернул пустой ответ. Попробуйте переформулировать запрос.';
+  return `Ошибка Gemini (${status}).`;
 }
-async function gemini(body) {
-  const { key, model } = S.settings;
-  if (!key) throw new Error('Нет ключа Gemini. Откройте настройки (шестерёнка вверху) и вставьте ключ.');
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || DEFAULT_MODEL)}:generateContent?key=${encodeURIComponent(key)}`;
-  let r;
-  try {
-    r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch (e) {
+class GemErr extends Error {
+  constructor(status, raw) { super(explain(status, raw)); this.status = status; this.raw = String(raw || ''); }
+  get fatal() { return this.status === 403 || /location|API key/i.test(this.raw); }
+}
+function needKey() {
+  if (!S.settings.key) throw new Error('Нет ключа Gemini. Откройте настройки (шестерёнка вверху) и вставьте ключ.');
+  return S.settings.key;
+}
+async function request(url, opts) {
+  try { return await fetch(url, opts); }
+  catch (e) {
     throw new Error(navigator.onLine === false ? 'Нет интернета. Поиск рецептов работает только онлайн.' : 'Не удалось связаться с Gemini. Проверьте интернет или VPN.');
   }
+}
+async function callModel(model, body) {
+  const r = await request(`${API}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(needKey())}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(explain(r.status, j.error && j.error.message));
+  if (!r.ok) throw new GemErr(r.status, j.error && j.error.message);
   const c = j.candidates && j.candidates[0];
   const text = ((c && c.content && c.content.parts) || []).map(p => p.text || '').join('');
-  if (!text) throw new Error('Gemini вернул пустой ответ' + (c && c.finishReason ? ` (${c.finishReason})` : '') + '. Попробуйте переформулировать запрос.');
+  if (!text) throw new GemErr(-1, c && c.finishReason);
   return text;
+}
+async function gemini(body, models = JSON_MODELS) {
+  needKey();
+  let last;
+  for (const m of chain(models)) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { const t = await callModel(m, body); lastModel = m; return t; }
+      catch (e) {
+        if (!(e instanceof GemErr) || e.fatal) throw e;
+        if (!last || last.status === -1 || e.status === 429) last = e;
+        if ((e.status === 503 || e.status === 500) && attempt === 0) { await sleep(2500); continue; }
+        break; // лимит, нет модели, модель не умеет поиск — следующая модель
+      }
+    }
+  }
+  throw last;
 }
 const user = text => ({ contents: [{ role: 'user', parts: [{ text }] }] });
 
-async function findRecipes(q) {
-  const text = await gemini({
-    ...user(`Найди в интернете 3–4 хороших рецепта по запросу: «${q}».
-Для каждого рецепта напиши: название; сайт-источник и прямую ссылку на страницу рецепта; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; короткие шаги приготовления.
-Пиши по-русски. Бери рецепты с реальных сайтов, ничего не придумывай.`),
-    tools: [{ google_search: {} }],
-  });
-  return structure(text);
-}
-
-async function structure(text) {
-  const out = await gemini({
-    ...user(`Преобразуй рецепты из текста ниже в JSON.
-Правила для ингредиентов:
+const RULES = `Правила для ингредиентов:
 - name: базовое название продукта в именительном падеже, строчными, как его ищут в магазине. Одинаковые продукты называй одинаково: «лук репчатый», «луковица» → «лук»; «яйцо куриное», «яйца» → «яйцо»; «сливочное масло» → «масло сливочное»; «растительное масло», «подсолнечное масло» → «масло растительное». Уточнения (нарезка, сорт, жирность) перенеси в note.
 - qty и unit: переведи всё в «г», «мл» или «шт». кг → г, л → мл. Для жидкостей: 1 ст. л. = 15 мл, 1 ч. л. = 5 мл, 1 стакан = 250 мл. Для сыпучих и густых продуктов ложки и стаканы переведи в граммы по обычной плотности (1 ст. л. муки ≈ 10 г, сахара ≈ 20 г, соли ≈ 25 г, сметаны ≈ 20 г, масла сливочного ≈ 17 г; 1 ч. л. соли ≈ 8 г, сахара ≈ 7 г; 1 стакан муки ≈ 160 г, сахара ≈ 200 г, риса ≈ 200 г). Яйца, луковицы, морковь, картофель, зубчики чеснока, лимоны и т. п. — в «шт», если в рецепте они указаны штуками. Диапазон «2–3» — бери среднее.
 - Если количество не указано («по вкусу», «для жарки», «щепотка») — unit «по вкусу», qty 0.
 - cat: отдел магазина из списка.
 servings — число порций (если не указано, оцени по количеству продуктов). url — только если в тексте есть настоящая ссылка на рецепт, иначе пустая строка. source — название сайта.
-Не добавляй рецептов, которых нет в тексте. Если в тексте нет рецептов, верни пустой массив.
+`;
 
-ТЕКСТ:
-${text}`),
-    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.1 },
-  });
+async function toJson(task) {
+  const out = await gemini({
+    ...user(task + '\n' + RULES),
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
+  }, JSON_MODELS);
   let arr;
   try { arr = JSON.parse(out); } catch (e) { throw new Error('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'); }
   if (!Array.isArray(arr)) arr = [arr];
   return arr.map(cleanRecipe).filter(r => r.ingredients.length);
+}
+
+function structure(text) {
+  return toJson(`Преобразуй рецепты из текста ниже в JSON. Не добавляй рецептов, которых нет в тексте. Если в тексте нет рецептов, верни пустой массив.
+servings — число порций (если не указано, оцени по количеству продуктов). url — только если в тексте есть настоящая ссылка на рецепт, иначе пустая строка. source — название сайта.
+
+ТЕКСТ:
+${text}
+`);
+}
+
+// Возвращает { res, web, model }: web=false — поиск Google был недоступен, рецепты от Gemini без поиска
+async function findRecipes(q) {
+  let text = '';
+  try {
+    text = await gemini({
+      ...user(`Найди в интернете 3–4 хороших рецепта по запросу: «${q}».
+Для каждого рецепта напиши: название; сайт-источник и прямую ссылку на страницу рецепта; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; короткие шаги приготовления.
+Пиши по-русски. Бери рецепты с реальных сайтов, ничего не придумывай.`),
+      tools: [{ google_search: {} }],
+    }, SEARCH_MODELS);
+  } catch (e) {
+    if (!(e instanceof GemErr) || e.fatal) throw e;
+  }
+  if (text) {
+    const model = lastModel;
+    return { res: await structure(text), web: true, model };
+  }
+  const res = await toJson(`Поиск в интернете сейчас недоступен. Предложи 3 проверенных, популярных рецепта по запросу: «${q}» из своих знаний — классические, с реальными пропорциями. Пиши по-русски.
+servings — число порций. source — «Gemini». url — пустая строка.
+`);
+  return { res, web: false, model: lastModel };
 }
 
 // ---------- Список покупок ----------
@@ -229,8 +282,12 @@ function suggest(n) {
 
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', list: 'Покупки', settings: 'Настройки' };
-let busy = '', err = '', suggestN = 3;
+let busy = '', err = '', errRaw = '', suggestN = 3;
 
+function errBox() {
+  if (!err) return '';
+  return `<div class="err">${esc(err)}${errRaw ? `<details><summary>Подробности от Google</summary><small>${esc(errRaw)}</small></details>` : ''}</div>`;
+}
 function ingList(ings, f = 1) {
   return `<ul class="ing">${ings.map(i => `<li><span>${esc(i.name)}${i.note ? ` <small class="q">${esc(i.note)}</small>` : ''}</span><span class="q">${esc(fmtQty(i.qty * f, i.unit))}</span></li>`).join('')}</ul>`;
 }
@@ -251,7 +308,8 @@ const VIEWS = {
 </form>
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
-${err ? `<div class="err">${esc(err)}</div>` : ''}
+${errBox()}
+${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты'} · ${esc(S.resultsInfo.model)}</p>` : ''}
 ${S.results.map(r => `
 <article class="card">
   <h3>${esc(r.title)}</h3>
@@ -340,16 +398,16 @@ ${html}
 <label class="f" for="key">Ключ Gemini</label>
 <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…" value="${esc(S.settings.key)}">
 <p class="hint">Бесплатно: откройте <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, войдите Google-аккаунтом, нажмите «Create API key» и вставьте ключ сюда. Ключ хранится только на этом телефоне. Из России сайт и поиск работают через VPN.</p>
-<label class="f" for="model">Модель</label>
-<input id="model" type="text" list="models" autocapitalize="off" spellcheck="false" value="${esc(S.settings.model)}">
-<datalist id="models"><option value="gemini-flash-latest"><option value="gemini-2.5-flash"><option value="gemini-flash-lite-latest"></datalist>
-<p class="hint">Обычно менять не нужно. Если Google переименует модели — подставьте новое имя.</p>
+<label class="f" for="model">Модель (необязательно)</label>
+<input id="model" type="text" list="models" autocapitalize="off" spellcheck="false" placeholder="авто" value="${esc(S.settings.model)}">
+<datalist id="models">${SEARCH_MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
+<p class="hint">Оставьте пустым: приложение само выберет модель и переключится на другую, если у одной кончится лимит или она перегружена. Порядок: ${SEARCH_MODELS.join(', ')}.</p>
 <div class="row">
   <button class="btn primary" data-act="savesettings">Сохранить</button>
   <button class="btn" data-act="testkey" ${busy ? 'disabled' : ''}>Проверить ключ</button>
 </div>
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
-${err ? `<div class="err">${esc(err)}</div>` : ''}
+${errBox()}
 <label class="f">Данные</label>
 <p class="hint">Рецептов: ${S.recipes.length}. Всё хранится в памяти этого телефона.</p>
 <button class="btn danger" data-act="wipe">Удалить все данные</button>`;
@@ -363,7 +421,7 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v));
   $('#main').innerHTML = VIEWS[v]();
 }
-function go(v) { S.view = v; err = ''; save(); render(); window.scrollTo(0, 0); }
+function go(v) { S.view = v; err = ''; errRaw = ''; save(); render(); window.scrollTo(0, 0); }
 
 function openRecipe(id) {
   const r = S.recipes.find(x => x.id === id);
@@ -385,8 +443,8 @@ function openRecipe(id) {
 
 // ---------- Действия ----------
 async function run(label, fn) {
-  busy = label; err = ''; render();
-  try { await fn(); } catch (e) { err = e.message || String(e); }
+  busy = label; err = ''; errRaw = ''; render();
+  try { await fn(); } catch (e) { err = e.message || String(e); errRaw = e.raw || ''; }
   busy = ''; save(); render();
 }
 
@@ -402,6 +460,7 @@ const ACTS = {
       const res = await structure(t);
       if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
       S.results = res;
+      S.resultsInfo = { web: true, model: lastModel, pasted: true };
     });
   },
   open: openRecipe,
@@ -452,15 +511,22 @@ const ACTS = {
   },
   savesettings() {
     S.settings.key = $('#key').value.trim();
-    S.settings.model = $('#model').value.trim() || DEFAULT_MODEL;
+    S.settings.model = $('#model').value.trim();
     err = ''; save(); render(); toast('Настройки сохранены');
   },
   testkey() {
     S.settings.key = $('#key').value.trim();
-    S.settings.model = $('#model').value.trim() || DEFAULT_MODEL;
+    S.settings.model = $('#model').value.trim();
     run('Проверяю ключ…', async () => {
-      await gemini(user('Ответь одним словом: готово'));
-      toast('Ключ работает');
+      // список моделей не тратит лимит запросов
+      const r = await request(`${API}?pageSize=1000&key=${encodeURIComponent(needKey())}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new GemErr(r.status, j.error && j.error.message);
+      const have = new Set((j.models || []).map(m => m.name.replace('models/', '')));
+      const ok = SEARCH_MODELS.filter(m => have.has(m));
+      if (S.settings.model && !have.has(S.settings.model)) throw new Error(`Ключ работает, но модели «${S.settings.model}» нет. Очистите поле «Модель».`);
+      save();
+      toast(ok.length ? `Ключ работает. Модели: ${ok.join(', ')}` : 'Ключ работает');
     });
   },
   wipe() {
@@ -486,9 +552,10 @@ document.addEventListener('submit', e => {
   S.query = q;
   $('#q').blur();
   run('Ищу рецепты в интернете… Обычно это 10–30 секунд.', async () => {
-    const res = await findRecipes(q);
+    const { res, web, model } = await findRecipes(q);
     if (!res.length) throw new Error('Ничего не нашлось. Попробуйте сформулировать иначе.');
     S.results = res;
+    S.resultsInfo = { web, model };
   });
 });
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });

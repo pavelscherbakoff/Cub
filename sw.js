@@ -1,6 +1,6 @@
 // Файлы приложения хранятся на телефоне и работают без интернета.
 // Обновления подтягиваются в фоне и появляются при следующем запуске.
-const CACHE = 'cub-v1';
+const CACHE = 'cub-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
