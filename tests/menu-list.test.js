@@ -219,6 +219,19 @@ test('сайт не пускает Gemini (как menunedeli.ru) — рецеп�
   await p.close();
 });
 
+test('по ссылке кончился лимит — попытки прекращаются, в ошибке прямо сказано про лимит', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
+    kind === 'url_context' ? HANG : fail(429, 'You exceeded your current quota') });
+  await pasteUrl(p, 'https://menunedeli.ru/recipe/x/');
+  await idle(p);
+  const e = await p.textContent('#paste .err');
+  assert.match(e, /не открылась, а дальше закончился бесплатный лимит Gemini/);
+  assert.doesNotMatch(e, /Найти рецепт по названию/, 'после лимита дальше не пробуем');
+  assert.equal(p.calls.filter(c => c.includes('google_search')).length, 2, 'одна попытка поиска на двух моделях: ' + p.calls.join(', '));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
 test('долгий разбор можно отменить', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });

@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 22;
+const VERSION = 23;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -228,7 +228,7 @@ function needKey() {
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
 // url — первая попытка открыть страницу: не открылась за 10 с — пробуем через прокси Google (proxy)
-const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 25000 };
+const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 40000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Отменено'); } }
@@ -344,6 +344,13 @@ async function importUrl(url) {
     } catch (e) {
       if (!(e instanceof GemErr) || e.fatal) throw e;
       log.push(`${name}: ${e.status === 'timeout' ? 'нет ответа' : e.message}${e.raw ? ' — ' + e.raw : ''}`);
+      // лимит исчерпан: дальнейшие попытки только тратят его — говорим об этом прямо
+      if (e.status === 429) {
+        const q = new Error((log.length > 1 ? 'Страница по ссылке не открылась, а дальше закончился бесплатный лимит Gemini. ' : '')
+          + e.message + ' Пока можно открыть страницу, скопировать текст рецепта и вставить его в поле «Свой рецепт» — разбор текста тоже тратит лимит, но один запрос.');
+        q.raw = log.join('\n');
+        throw q;
+      }
     }
     return '';
   };
