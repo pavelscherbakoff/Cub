@@ -40,6 +40,8 @@ async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP,
     if (!fp.startsWith(ROOT) || !fs.existsSync(fp)) return r.fulfill({ status: 404, body: '' });
     await r.fulfill({ status: 200, contentType: TYPES[path.extname(fp)] || 'application/octet-stream', body: fs.readFileSync(fp) });
   });
+  // Остальной интернет в тестах недоступен (например, *.translate.goog), тест может подставить свой ответ
+  await p.route(u => !u.href.startsWith(APP) && !u.hostname.endsWith('googleapis.com'), r => r.abort());
   await p.route('https://generativelanguage.googleapis.com/**', async r => {
     const H = { 'access-control-allow-origin': '*' };
     const send = ([status, payload]) => r.fulfill({ status, contentType: 'application/json', headers: H, body: JSON.stringify(payload) });

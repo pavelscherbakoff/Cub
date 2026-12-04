@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 23;
+const VERSION = 24;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -228,7 +228,7 @@ function needKey() {
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
 // url — первая попытка открыть страницу: не открылась за 10 с — пробуем через прокси Google (proxy)
-const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 40000 };
+const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 40000, page: 12000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Отменено'); } }
@@ -321,6 +321,42 @@ ${text}
 // Рецепт по ссылке: Gemini открывает страницу (url_context), а если не может — ищет её через Google
 const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
 const NO_RECIPE = 'РЕЦЕПТА НЕТ';
+// Страница, скачанная самим телефоном (напрямую сайты обычно не дают — CORS; через Google Переводчик — часто).
+// Возвращает текст рецепта: из разметки schema.org Recipe, а если её нет — видимый текст страницы.
+async function fetchPage(url) {
+  const ctl = new AbortController(), outer = runCtl;
+  const t = setTimeout(() => ctl.abort(), limitMs('page'));
+  const stop = () => ctl.abort();
+  if (outer) outer.signal.addEventListener('abort', stop);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, credentials: 'omit' });
+    if (!r.ok) return '';
+    return pageText(await r.text());
+  } catch (e) {
+    if (outer && outer.signal.aborted) throw new Cancelled();
+    return '';
+  } finally { clearTimeout(t); if (outer) outer.signal.removeEventListener('abort', stop); }
+}
+function pageText(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const found = [];
+  const walk = x => {
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x)) return x.forEach(walk);
+    if ([].concat(x['@type'] || []).includes('Recipe')) found.push(x);
+    walk(x['@graph']);
+  };
+  for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) { try { walk(JSON.parse(s.textContent)); } catch (e) { /* битая разметка */ } }
+  const str = v => typeof v === 'string' ? v : v && typeof v === 'object' ? (v.text || v.name || '') : '';
+  const steps = v => [].concat(v || []).flatMap(x => x && x.itemListElement ? steps(x.itemListElement) : [str(x)]).filter(Boolean);
+  const r = found.find(x => x.recipeIngredient && x.recipeIngredient.length);
+  if (r) return [`Название: ${str(r.name)}`, r.recipeYield && `Порций: ${[].concat(r.recipeYield)[0]}`, r.totalTime && `Время: ${r.totalTime}`,
+    'Ингредиенты:', ...[].concat(r.recipeIngredient).map(i => '- ' + str(i)), 'Шаги:', ...steps(r.recipeInstructions).map((s, i) => `${i + 1}. ${s}`)]
+    .filter(Boolean).join('\n');
+  doc.querySelectorAll('script,style,noscript,svg,iframe,nav,header,footer,aside,form').forEach(e => e.remove());
+  const main = doc.querySelector('[itemtype*="Recipe"], article, main') || doc.body;
+  return main ? main.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 20000) : '';
+}
 // Та же страница через Google Переводчик (*.translate.goog): её скачивает сервер Google, а не сервер Gemini,
 // поэтому она часто открывается, когда сайт не пускает Gemini. Хост: точки → «-», «-» → «--».
 function googleProxy(url) {
@@ -354,10 +390,29 @@ async function importUrl(url) {
     }
     return '';
   };
-  const host = hostOf(url);
+  const host = hostOf(url), proxy = googleProxy(url);
+  // 1. Телефон сам скачивает страницу через Google Переводчик, Gemini только разбирает текст — один запрос
+  if (proxy) {
+    step('Открываю страницу через Google…');
+    const page = await fetchPage(proxy);
+    if (page.length > 80) {
+      step('Страница открыта — разбираю ингредиенты…');
+      try {
+        const res = await structure(page + '\nСсылка на рецепт: ' + url);
+        if (res.length) {
+          for (const r of res) { r.url = safeUrl(url); if (!r.source) r.source = host; }
+          return { res, similar: false };
+        }
+        log.push('Открыть с телефона через Google Переводчик: страница открылась, но рецепта в ней Gemini не нашёл');
+      } catch (e) {
+        if (!(e instanceof GemErr) || e.fatal || e.status === 429) throw e;
+        log.push(`Разобрать страницу: ${e.status === 'timeout' ? 'нет ответа' : e.message}`);
+      }
+    } else log.push('Открыть с телефона через Google Переводчик: ' + (page ? 'на странице почти нет текста' : 'не открылась'));
+  }
+  // 2. Gemini открывает страницу сам
   step('Открываю страницу с рецептом…');
   let text = await attempt('Открыть страницу', ask('Открой страницу'), { url_context: {} }, 'url');
-  const proxy = googleProxy(url);
   if (!text && proxy) {
     step('Страница не открылась за 10 секунд — открываю её через Google…');
     text = await attempt('Открыть через Google Переводчик', `Страница ${url} напрямую не открывается. Открой ту же страницу через Google Переводчик: ${proxy}
