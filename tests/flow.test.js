@@ -80,3 +80,44 @@ test('список моделей берётся из API; служебные м
   assert.equal(r.cards, 1);
   assert.ok(!r.calls.some(c => /tts|pro/.test(c)), r.calls.join(', '));
 });
+
+test('ссылки на сайты: настоящие страницы из найденных Google, иначе — поиск в Google', async () => {
+  const R = uri => [{ title: 'Борщ классический', dish: 'Супы', servings: 6, source: 'eda.ru', url: uri, steps: [], ingredients: [ing('свекла', 2, 'шт', 'Овощи и фрукты')] },
+    { title: 'Борщ с фасолью', dish: 'Супы', servings: 4, source: 'Povarenok.ru', url: '', steps: [], ingredients: [ing('фасоль', 200, 'г', 'Бакалея')] },
+    { title: 'Борщ постный', dish: 'Супы', servings: 4, source: 'какой-то блог', url: 'https://fake.example/borsch', steps: [], ingredients: [ing('капуста', 300, 'г', 'Овощи и фрукты')] }];
+  const META = { groundingChunks: [
+    { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA', title: 'eda.ru' } },
+    { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB', title: 'www.povarenok.ru' } }] };
+  let prompt = '';
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt: t }) => {
+    if (kind === 'json') { prompt = t; return ok(JSON.stringify(R(''))); }
+    return [200, { candidates: [{ content: { parts: [{ text: 'Рецепты борща…' }] }, groundingMetadata: META }] }];
+  } });
+  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  assert.match(prompt, /Сайты, на которых найдены рецепты: eda\.ru, povarenok\.ru/, 'Gemini знает, какие сайты нашёл Google');
+  const res = (await state(p)).results;
+  assert.deepEqual(res.map(r => r.url), [
+    'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA',
+    'https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB', '']);
+  const links = await p.$$eval('article.card a.btn', x => x.map(a => [a.textContent.trim(), a.href, a.target]));
+  assert.deepEqual(links.map(l => l[0]), ['eda.ru ↗', 'povarenok.ru ↗', 'Найти в Google ↗']);
+  assert.ok(links.every(l => l[2] === '_blank'), 'открывается в браузере, приложение остаётся');
+  assert.match(decodeURIComponent(links[2][1]), /google\.com\/search\?q=Борщ постный/);
+  // сохранённый рецепт хранит ссылку
+  await p.locator('[data-act=save]').first().click();
+  assert.match((await state(p)).recipes[0].url, /AAA$/);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('поиск Google недоступен — у предложенных Gemini рецептов ссылка «Найти в Google»', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json'
+    ? ok(JSON.stringify([{ title: 'Окрошка', dish: 'Супы', servings: 4, source: 'Gemini', url: 'https://made.up/okroshka', steps: [], ingredients: [ing('квас', 1000, 'мл', 'Напитки')] }]))
+    : fail(429, 'quota') });
+  await p.fill('#q', 'окрошка'); await p.click('#sf button'); await idle(p);
+  const links = await p.$$eval('article.card a.btn', x => x.map(a => a.textContent.trim()));
+  assert.deepEqual(links, ['Найти в Google ↗'], 'выдуманный адрес не показывается');
+  assert.equal((await state(p)).results[0].url, '');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

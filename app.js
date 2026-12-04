@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 16;
+const VERSION = 18;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -202,6 +202,7 @@ async function modelChain(kind) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 let lastModel = '';
+let lastMeta = null; // groundingMetadata последнего ответа: настоящие страницы, найденные Google
 
 function explain(status, msg) {
   const m = String(msg || '');
@@ -237,6 +238,7 @@ async function callModel(model, body) {
   const c = j.candidates && j.candidates[0];
   const text = ((c && c.content && c.content.parts) || []).map(p => p.text || '').join('');
   if (!text) throw new GemErr(-1, c && c.finishReason);
+  lastMeta = c.groundingMetadata || null;
   return text;
 }
 async function gemini(body, kind = 'json') {
@@ -333,13 +335,50 @@ async function findRecipes(q) {
     if (!(e instanceof GemErr) || e.fatal) throw e;
   }
   if (text) {
-    const model = lastModel;
-    return { res: await structure(text), web: true, model };
+    const model = lastModel, sources = groundedSources(lastMeta);
+    const res = await structure(text + (sources.length ? `\n\nСайты, на которых найдены рецепты: ${sources.map(s => s.domain).join(', ')}. В source пиши домен сайта из этого списка.` : ''));
+    return { res: linkSources(res, sources), web: true, model };
   }
   const res = await toJson(`Поиск в интернете сейчас недоступен. Предложи 3 проверенных, популярных рецепта по запросу: «${q}» из своих знаний — классические, с реальными пропорциями. Пиши по-русски.
 servings — число порций. source — «Gemini». url — пустая строка.
 `);
+  for (const r of res) r.url = ''; // без поиска Google адрес страницы был бы выдуман
   return { res, web: false, model: lastModel };
+}
+
+// Ссылки на сайты: Gemini редко пишет адрес страницы сам, а настоящие адреса приходят в groundingMetadata
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
+const domainOf = s => {
+  const t = String(s || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+  return /^[a-z0-9а-яё-]+(\.[a-z0-9а-яё-]+)+$/.test(t) ? t : '';
+};
+function groundedSources(meta) {
+  const seen = new Set();
+  return ((meta && meta.groundingChunks) || []).map(c => c.web).filter(w => w && safeUrl(w.uri))
+    .map(w => ({ uri: w.uri, domain: domainOf(w.title) || hostOf(w.uri) }))
+    .filter(s => s.domain && !s.domain.endsWith('vertexaisearch.cloud.google.com') && !seen.has(s.uri) && seen.add(s.uri));
+}
+const sameSite = (a, b) => a && b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a));
+function linkSources(recipes, sources) {
+  const used = new Set();
+  for (const r of recipes) {
+    const site = domainOf(r.source) || hostOf(r.url);
+    const src = sources.find(s => !used.has(s.uri) && sameSite(s.domain, site)) || sources.find(s => sameSite(s.domain, site));
+    if (src) used.add(src.uri);
+    // адрес от Gemini оставляем, только если этот сайт действительно нашёл Google
+    if (!(r.url && sources.some(s => sameSite(s.domain, hostOf(r.url))))) r.url = src ? src.uri : '';
+    if (src && !r.source) r.source = src.domain;
+  }
+  return recipes;
+}
+// Если прямой ссылки нет — поиск рецепта в Google по названию и сайту
+const googleUrl = r => 'https://www.google.com/search?q=' + encodeURIComponent(`${r.title} ${domainOf(r.source) || 'рецепт'}`);
+function siteLink(r) {
+  const u = safeUrl(r.url);
+  const name = domainOf(r.source) || hostOf(u) || r.source;
+  return u
+    ? `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(name || "Открыть сайт")} ↗</a>`
+    : `<a class="btn" href="${esc(googleUrl(r))}" target="_blank" rel="noopener">Найти в Google ↗</a>`;
 }
 
 // ---------- Без рецептов: еда на каждый день, бытовая химия, мелочи для дома ----------
@@ -702,7 +741,7 @@ ${S.results.map(r => `
   ${r.steps.length ? `<details><summary>Как готовить</summary><ol>${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
   <div class="row">${isSaved(r)
     ? `<button class="btn" disabled>✓ Сохранено</button>`
-    : `<button class="btn primary" data-act="save" data-id="${r.id}">Сохранить</button>`}</div>
+    : `<button class="btn primary" data-act="save" data-id="${r.id}">Сохранить</button>`}${siteLink(r)}</div>
 </article>`).join('')}
 ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома, — Gemini найдёт рецепты в интернете. Или вставьте ссылку на понравившийся рецепт.</div>` : ''}
 <details class="card"${S.pasteOpen ? ' open' : ''}><summary>Свой рецепт: ссылка или текст</summary>

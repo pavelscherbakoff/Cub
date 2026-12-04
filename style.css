@@ -51,6 +51,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
     linear-gradient(180deg,var(--bg) 0%,var(--bg-2) 100%)}
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent-2)}
+a.btn{text-decoration:none}
 
 /* Шапка */
 .top{position:sticky;top:0;z-index:6;display:flex;align-items:center;justify-content:space-between;
