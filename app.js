@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 21;
+const VERSION = 22;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -227,7 +227,8 @@ function needKey() {
 }
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
-const LIMIT_MS = { json: 45000, search: 60000, url: 35000 }; // чтение страницы обычно 5–20 с; дольше — значит, она не открывается
+// url — первая попытка открыть страницу: не открылась за 10 с — пробуем через прокси Google (proxy)
+const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 25000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Отменено'); } }
@@ -320,6 +321,18 @@ ${text}
 // Рецепт по ссылке: Gemini открывает страницу (url_context), а если не может — ищет её через Google
 const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
 const NO_RECIPE = 'РЕЦЕПТА НЕТ';
+// Та же страница через Google Переводчик (*.translate.goog): её скачивает сервер Google, а не сервер Gemini,
+// поэтому она часто открывается, когда сайт не пускает Gemini. Хост: точки → «-», «-» → «--».
+function googleProxy(url) {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol) || u.hostname.endsWith('.translate.goog')) return '';
+    const host = u.hostname.replace(/-/g, '--').replace(/\./g, '-') + '.translate.goog';
+    const q = new URLSearchParams(u.search);
+    for (const [k, v] of [['_x_tr_sl', 'auto'], ['_x_tr_tl', 'ru'], ['_x_tr_hl', 'ru']]) q.set(k, v);
+    return `https://${host}${u.pathname}?${q}`;
+  } catch (e) { return ''; }
+}
 async function importUrl(url) {
   const ask = how => `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
   const log = [];
@@ -337,6 +350,12 @@ async function importUrl(url) {
   const host = hostOf(url);
   step('Открываю страницу с рецептом…');
   let text = await attempt('Открыть страницу', ask('Открой страницу'), { url_context: {} }, 'url');
+  const proxy = googleProxy(url);
+  if (!text && proxy) {
+    step('Страница не открылась за 10 секунд — открываю её через Google…');
+    text = await attempt('Открыть через Google Переводчик', `Страница ${url} напрямую не открывается. Открой ту же страницу через Google Переводчик: ${proxy}
+Выпиши рецепт с неё полностью на русском: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`, { url_context: {} }, 'proxy');
+  }
   if (!text) {
     step('Страница не открылась напрямую — ищу её через Google…');
     text = await attempt('Найти страницу через Google', ask('Найди через поиск Google страницу'), { google_search: {} });
@@ -1463,5 +1482,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
-window.__cub = { addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
+window.__cub = { addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
 }
