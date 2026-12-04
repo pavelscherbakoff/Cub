@@ -22,7 +22,7 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 7;
+const VERSION = 8;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -449,8 +449,10 @@ function staplesList() {
 function staplesChips() {
   const picked = Object.keys(S.picks).length;
   const chip = (id, label) => `<button class="chip ${id === '' ? (!stF.length ? 'on' : '') : stF.includes(id) ? 'on' : ''}" data-act="stchip" data-k="${esc(id)}">${esc(label)}</button>`;
-  return chip('', 'Все') + chip('picked', `Выбрано · ${picked}`) +
-    S.staples.cats.filter(c => stSeg === 'all' || c.kind === stSeg).map(c => chip(c.id, c.name)).join('');
+  // Выбранные фильтры встают в начало ряда, сразу после «Все» (последний выбранный — первым)
+  const all = [['picked', `Выбрано · ${picked}`], ...S.staples.cats.filter(c => stSeg === 'all' || c.kind === stSeg).map(c => [c.id, c.name])];
+  const on = stF.map(k => all.find(x => x[0] === k)).filter(Boolean);
+  return chip('', 'Все') + [...on, ...all.filter(x => !stF.includes(x[0]))].map(([k, l]) => chip(k, l)).join('');
 }
 
 function openStaple(id, name = '') {
@@ -917,8 +919,9 @@ const ACTS = {
   stseg(_, el) { stSeg = el.dataset.k; stF = []; render(); },
   stchip(_, el) {
     const k = el.dataset.k;
-    stF = !k ? [] : stF.includes(k) ? stF.filter(x => x !== k) : [...stF, k];
+    stF = !k ? [] : stF.includes(k) ? stF.filter(x => x !== k) : [k, ...stF];
     render();
+    const row = $('.chips'); if (row) row.scrollLeft = 0;
   },
   stqty(id, el) {
     const it = S.staples.items.find(x => x.id === id);
