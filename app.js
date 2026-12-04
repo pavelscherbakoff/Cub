@@ -22,7 +22,7 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 6;
+const VERSION = 7;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -329,6 +329,157 @@ servings — число порций. source — «Gemini». url — пуста�
   return { res, web: false, model: lastModel };
 }
 
+// ---------- Без рецептов: еда на каждый день, бытовая химия, мелочи для дома ----------
+// Отделы магазина в списке покупок (еда из рецептов и без рецептов попадает в одни и те же)
+const FOOD_DEPTS = ['Овощи и фрукты', 'Мясо и рыба', 'Молочное и яйца', 'Хлеб и выпечка', 'Сладкое и снеки', 'Бакалея',
+  'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
+const UNIT_CHOICES = ['шт', 'г', 'кг', 'мл', 'л', 'пачка', 'уп.', 'бутылка', 'банка', 'пакет'];
+const stepFor = u => u === 'г' || u === 'мл' ? 100 : u === 'кг' ? 0.5 : 1;
+
+function seedStaples() {
+  const cats = [
+    { id: 'school', name: 'Для школы', kind: 'food', count: true, dept: '', hint: 'перекус с собой' },
+    { id: 'dairy', name: 'Молочное и яйца', kind: 'food', count: true, dept: 'Молочное и яйца' },
+    { id: 'bread', name: 'Хлеб и выпечка', kind: 'food', count: true, dept: 'Хлеб и выпечка' },
+    { id: 'fruit', name: 'Овощи и фрукты', kind: 'food', count: true, dept: 'Овощи и фрукты' },
+    { id: 'sweet', name: 'Сладкое и снеки', kind: 'food', count: true, dept: 'Сладкое и снеки' },
+    { id: 'drink', name: 'Чай, кофе, напитки', kind: 'food', count: true, dept: 'Напитки' },
+    { id: 'groc', name: 'Бакалея', kind: 'food', count: true, dept: 'Бакалея' },
+    { id: 'chem', name: 'Бытовая химия', kind: 'home', count: false },
+    { id: 'house', name: 'Мелочи для дома', kind: 'home', count: false },
+    { id: 'hyg', name: 'Гигиена', kind: 'home', count: false },
+  ];
+  const I = (cat, name, unit = '', usual = 0, dept = '') => ({ id: uid(), cat, name, unit, usual, dept });
+  const items = [
+    I('school', 'Сок в пакетиках', 'шт', 5, 'Напитки'), I('school', 'Йогурт питьевой', 'шт', 5, 'Молочное и яйца'),
+    I('school', 'Сырок глазированный', 'шт', 3, 'Молочное и яйца'), I('school', 'Батончик злаковый', 'шт', 5, 'Сладкое и снеки'),
+    I('school', 'Печенье в упаковке', 'шт', 5, 'Сладкое и снеки'),
+    I('dairy', 'Молоко', 'л', 2), I('dairy', 'Кефир', 'л', 1), I('dairy', 'Яйца', 'шт', 10), I('dairy', 'Сыр', 'г', 300),
+    I('dairy', 'Творог', 'пачка', 2), I('dairy', 'Йогурт', 'шт', 4), I('dairy', 'Масло сливочное', 'пачка', 1),
+    I('bread', 'Хлеб', 'шт', 1), I('bread', 'Батон', 'шт', 1), I('bread', 'Лаваш', 'шт', 1),
+    I('fruit', 'Бананы', 'кг', 1), I('fruit', 'Яблоки', 'кг', 1), I('fruit', 'Огурцы', 'кг', 0.5), I('fruit', 'Помидоры', 'кг', 0.5),
+    I('fruit', 'Картофель', 'кг', 2),
+    I('sweet', 'Шоколад', 'шт', 2), I('sweet', 'Печенье', 'пачка', 1), I('sweet', 'Конфеты', 'г', 300), I('sweet', 'Мороженое', 'шт', 2),
+    I('drink', 'Кофе', 'пачка', 1), I('drink', 'Чай', 'пачка', 1), I('drink', 'Сок', 'л', 2), I('drink', 'Вода питьевая', 'бутылка', 2),
+    I('groc', 'Овсяные хлопья', 'пачка', 1), I('groc', 'Сахар', 'кг', 1), I('groc', 'Макароны', 'пачка', 1), I('groc', 'Рис', 'пачка', 1),
+    I('chem', 'Средство для посуды'), I('chem', 'Стиральный порошок'), I('chem', 'Губки для посуды'), I('chem', 'Средство для пола'),
+    I('chem', 'Чистящее средство'),
+    I('house', 'Мешки для мусора'), I('house', 'Батарейки'), I('house', 'Фольга'), I('house', 'Пищевая плёнка'),
+    I('house', 'Бумажные полотенца'), I('house', 'Салфетки'),
+    I('hyg', 'Туалетная бумага'), I('hyg', 'Зубная паста'), I('hyg', 'Мыло'), I('hyg', 'Шампунь'),
+  ];
+  return { cats, items };
+}
+function ensureState() {
+  if (!S.plan) S.plan = {};
+  if (!S.pantry) S.pantry = [];
+  if (!S.staples) S.staples = seedStaples();
+  if (!S.picks) S.picks = {};
+}
+const stCat = id => S.staples.cats.find(c => c.id === id) || { id: '', name: 'Другое', kind: 'food', count: true, dept: '' };
+const homeCatNames = () => S.staples.cats.filter(c => c.kind === 'home').map(c => c.name);
+const isHomeItem = i => homeCatNames().includes(i.cat);
+// Порядок разделов в списке покупок: отделы еды, потом «для дома», потом всё остальное
+function listOrder(items) {
+  const order = [...FOOD_DEPTS, ...homeCatNames()];
+  for (const i of items) if (!order.includes(i.cat)) order.splice(order.indexOf('Другое'), 0, i.cat);
+  return order;
+}
+const fmtSt = (q, u) => `${nf(q, 2)}${u ? ' ' + u : ''}`;
+function ago(ts) {
+  const d = Math.floor((Date.now() - ts) / 864e5);
+  return d <= 0 ? 'сегодня' : d === 1 ? 'вчера' : d < 7 ? `${d} дн. назад` : d < 30 ? `${Math.floor(d / 7)} нед. назад` : `${Math.floor(d / 30)} мес. назад`;
+}
+
+// Отмеченное в «Без рецептов» → в список покупок
+function addStaples() {
+  if (!S.list) S.list = { created: Date.now(), dishes: [], items: [] };
+  let n = 0;
+  for (const [id, p] of Object.entries(S.picks)) {
+    const it = S.staples.items.find(x => x.id === id);
+    if (!it) continue;
+    const c = stCat(it.cat);
+    const key = CubIng.canon(it.name).key;
+    const tag = c.id === 'school' ? 'для школы' : 'без рецепта';
+    n++;
+    if (c.count && typeof p === 'number') {
+      const [qty, unit] = it.unit ? normUnit(p, it.unit) : [p, 'шт'];
+      const dept = c.kind === 'home' ? c.name : (it.dept || c.dept || guessCat(it.name));
+      const same = S.list.items.find(i => !i.done && i.unit === unit && CubIng.canon(i.name).key === key);
+      if (same) {
+        same.qty += qty;
+        if (!same.manual) same.extra = (same.extra || 0) + qty;
+        same.tags = [...new Set([...(same.tags || []), tag])];
+        same.stapleIds = [...new Set([...(same.stapleIds || []), id])];
+      } else {
+        S.list.items.push({ id: uid(), name: it.name.toLowerCase(), qty, unit, cat: dept, from: [], manual: true, tags: [tag], stapleIds: [id], done: false });
+      }
+    } else {
+      const cat = c.kind === 'home' ? c.name : (it.dept || c.dept || guessCat(it.name));
+      if (S.list.items.some(i => !i.done && CubIng.canon(i.name).key === key)) continue;
+      S.list.items.push({ id: uid(), name: it.name, qty: 0, unit: '', cat, from: [], manual: true, tags: c.kind === 'home' ? [] : [tag], stapleIds: [id], done: false });
+    }
+  }
+  S.picks = {};
+  return n;
+}
+
+let stSeg = 'all', stQ = '', stF = [], listSeg = 'all';
+function stRow(i, c) {
+  const p = S.picks[i.id];
+  const sub = [c.count && i.usual ? `обычно ${fmtSt(i.usual, i.unit)}` : '', i.last ? `брали ${ago(i.last)}` : ''].filter(Boolean).join(' · ');
+  const ctl = c.count
+    ? `<div class="step"><button data-act="stqty" data-id="${i.id}" data-d="-1" aria-label="Меньше: ${esc(i.name)}" ${p ? '' : 'disabled'}>−</button><span>${p ? esc(fmtSt(typeof p === 'number' ? p : i.usual || 1, i.unit)) : '—'}</span><button data-act="stqty" data-id="${i.id}" data-d="1" aria-label="Больше: ${esc(i.name)}">+</button></div>`
+    : `<button class="stchk ${p ? 'on' : ''}" data-act="stcheck" data-id="${i.id}" aria-pressed="${!!p}" aria-label="Купить: ${esc(i.name)}"></button>`;
+  return `<div class="strow ${p ? 'sel' : ''}"><button class="stname" data-act="stedit" data-id="${i.id}"><b>${esc(i.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>${ctl}</div>`;
+}
+function staplesList() {
+  const ql = stQ.trim().toLowerCase();
+  const catF = stF.filter(x => x !== 'picked');
+  const html = S.staples.cats
+    .filter(c => (stSeg === 'all' || c.kind === stSeg) && (!catF.length || catF.includes(c.id)))
+    .map(c => {
+      const items = S.staples.items.filter(i => i.cat === c.id && (!ql || i.name.toLowerCase().includes(ql)) && (!stF.includes('picked') || S.picks[i.id]));
+      if (!items.length) return '';
+      return `<div class="gh"><h2 class="cat">${esc(c.name)}</h2><span>${esc(c.hint || (c.count ? 'по количеству' : 'галочкой'))}</span></div>
+<div class="group">${items.map(i => stRow(i, c)).join('')}</div>`;
+    }).join('');
+  return html || `<div class="empty"><b>Ничего не нашлось</b>${ql ? `<button class="btn" data-act="stnew" data-name="${esc(stQ.trim())}">Добавить «${esc(stQ.trim())}»</button>` : ''}</div>`;
+}
+function staplesChips() {
+  const picked = Object.keys(S.picks).length;
+  const chip = (id, label) => `<button class="chip ${id === '' ? (!stF.length ? 'on' : '') : stF.includes(id) ? 'on' : ''}" data-act="stchip" data-k="${esc(id)}">${esc(label)}</button>`;
+  return chip('', 'Все') + chip('picked', `Выбрано · ${picked}`) +
+    S.staples.cats.filter(c => stSeg === 'all' || c.kind === stSeg).map(c => chip(c.id, c.name)).join('');
+}
+
+function openStaple(id, name = '') {
+  const it = id ? S.staples.items.find(x => x.id === id) : null;
+  const catId = it ? it.cat : (stF.find(x => x !== 'picked') || (S.staples.cats.find(c => stSeg === 'all' || c.kind === stSeg) || S.staples.cats[0]).id);
+  const unit = it ? it.unit : 'шт';
+  const units = UNIT_CHOICES.includes(unit) || !unit ? UNIT_CHOICES : [unit, ...UNIT_CHOICES];
+  const d = $('#dlg');
+  d.innerHTML = `<div class="dlg">
+  <h3 tabindex="-1" ${it ? 'autofocus' : ''}>${it ? 'Позиция' : 'Своя позиция'}</h3>
+  <label class="f" for="sn">Название</label>
+  <input id="sn" type="text" autocomplete="off" value="${esc(it ? it.name : name)}" placeholder="Например: творожок детский" ${it ? '' : 'autofocus'}>
+  <label class="f" for="sc">Категория</label>
+  <select id="sc">${S.staples.cats.map(c => `<option value="${esc(c.id)}"${c.id === catId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+  <div id="scount" ${stCat(catId).count ? '' : 'hidden'}>
+    <label class="f" for="su">Единица</label>
+    <select id="su">${units.map(u => `<option${u === (unit || 'шт') ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+    <label class="f" for="sq">Обычно беру</label>
+    <input id="sq" type="text" inputmode="decimal" autocomplete="off" value="${it && it.usual ? esc(nf(it.usual, 2)) : ''}" placeholder="например 2">
+    <p class="hint">Подставится при первом нажатии «+».</p>
+  </div>
+  <div class="row">
+    <button class="btn primary" data-act="stsave" data-id="${it ? it.id : ''}">Сохранить</button>
+    <button class="btn" data-act="close">Отмена</button>
+    ${it ? `<button class="btn danger" data-act="stdel" data-id="${it.id}">Удалить</button>` : ''}
+  </div></div>`;
+  if (!d.open) d.showModal();
+}
+
 // ---------- Список покупок ----------
 function buildList() {
   const entries = [];
@@ -351,10 +502,11 @@ function buildList() {
     if (!old.extra) continue;
     const key = CubIng.canon(old.name).key;
     const same = items.find(i => i.unit === old.unit && CubIng.canon(i.name).key === key);
-    if (same) { same.qty += old.extra; same.extra = old.extra; }
-    else items.push({ id: uid(), name: old.name, qty: old.extra, unit: old.unit, cat: old.cat, from: [], manual: true, done: false });
+    if (same) { same.qty += old.extra; same.extra = old.extra; same.tags = old.tags; same.stapleIds = old.stapleIds; }
+    else items.push({ id: uid(), name: old.name, qty: old.extra, unit: old.unit, cat: old.cat, from: [], manual: true, tags: old.tags, stapleIds: old.stapleIds, done: false });
   }
-  items.sort((a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || a.name.localeCompare(b.name, 'ru'));
+  const order = listOrder(items);
+  items.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || a.name.localeCompare(b.name, 'ru'));
   S.list = { created: now, dishes, items };
 }
 // Сколько осталось купить с учётом того, что есть дома
@@ -416,8 +568,8 @@ function openHave(id) {
   const pantry = inPantry(i.name);
   const d = $('#dlg');
   d.innerHTML = `<div class="dlg">
-  <h3>${esc(i.name)}</h3>
-  ${counted ? `<p class="meta"><span>Нужно по рецептам: ${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span></p>
+  <h3 tabindex="-1" autofocus>${esc(i.name)}</h3>
+  ${counted ? `<p class="meta"><span>Нужно${i.from.length ? ' по рецептам' : ''}: ${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span></p>
   <label class="f" for="hv">Сколько есть дома, ${esc(du)}</label>
   <input id="hv" type="text" inputmode="decimal" autocomplete="off" value="${i.have ? esc(nf(i.have / k, 3)) : ''}" placeholder="0">
   <p class="hint">Это количество вычтется из списка.</p>` : ''}
@@ -430,6 +582,7 @@ function openHave(id) {
   </div>
   <div class="row">
     ${i.manual ? `<button class="btn danger" data-act="delitem" data-id="${i.id}">Удалить из списка</button>` : ''}
+    ${!i.manual && i.extra ? `<button class="btn danger" data-act="delextra" data-id="${i.id}">Убрать добавленное (${esc(fmtQty(i.extra, i.unit))})</button>` : ''}
     <button class="btn" data-act="close">Закрыть</button>
   </div></div>`;
   if (!d.open) d.showModal();
@@ -439,7 +592,7 @@ function listText() {
   if (!S.list) return '';
   const lines = ['Список покупок', S.list.dishes.length ? 'Блюда: ' + S.list.dishes.map(d => `${d.title} (${d.servings})`).join(', ') : '', ''];
   let cat = '';
-  const sorted = CATS.flatMap(c => S.list.items.filter(i => i.cat === c && needOf(i) > 0));
+  const sorted = listOrder(S.list.items).flatMap(c => S.list.items.filter(i => i.cat === c && needOf(i) > 0));
   for (const i of sorted) {
     if (i.cat !== cat) { cat = i.cat; lines.push('', cat + ':'); }
     const q = i.qty ? fmtQty(needOf(i), i.unit) : '';
@@ -464,7 +617,7 @@ function suggest() {
 const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => r.dish === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
-const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', list: 'Покупки', settings: 'Настройки' };
+const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Без рецептов', list: 'Покупки', settings: 'Настройки' };
 let busy = '', err = '', errRaw = '';
 
 function errBox() {
@@ -553,24 +706,49 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
 </div>`;
   },
 
+  staples() {
+    const picked = Object.keys(S.picks).length;
+    return `
+<div class="seg" role="tablist" aria-label="Раздел">${[['all', 'Всё'], ['food', 'Еда'], ['home', 'Для дома']].map(([k, l]) =>
+  `<button role="tab" aria-selected="${stSeg === k}" class="${stSeg === k ? 'on' : ''}" data-act="stseg" data-k="${k}">${l}</button>`).join('')}</div>
+<input id="stq" type="search" autocomplete="off" enterkeyhint="search" placeholder="Найти: молоко, кофе, губки…" aria-label="Найти" value="${esc(stQ)}">
+<div class="chips">${staplesChips()}</div>
+<div id="stl">${staplesList()}</div>
+<button class="btn wide" data-act="stnew" style="margin-top:14px">+ Своя позиция</button>
+<div class="sticky row">
+  <button class="btn primary" style="flex:1" data-act="stadd" ${picked ? '' : 'disabled'}>${picked ? `В список покупок · ${picked}` : 'Отметьте, что купить'}</button>
+  ${picked ? '<button class="btn" data-act="streset">Сбросить</button>' : ''}
+</div>`;
+  },
+
   list() {
     const L = S.list;
     const addForm = `<form id="af" class="search" autocomplete="off">
   <input id="an" type="text" enterkeyhint="done" placeholder="Добавить: хлеб, молоко 1 л, яйца 10" aria-label="Добавить продукт">
   <button class="btn">Добавить</button>
 </form>`;
-    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню» и нажмите «В список покупок» или добавьте продукты вручную.</div><button class="btn primary wide" data-go="menu">Выбрать блюда</button>`;
-    const buy = L.items.filter(i => needOf(i) > 0), home = L.items.filter(i => needOf(i) <= 0);
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Без рецептов» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
+    const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));
+    if (!(hasHome && hasFood)) listSeg = 'all';
+    const inSeg = i => listSeg === 'all' || (listSeg === 'home') === isHomeItem(i);
+    const buy = L.items.filter(i => needOf(i) > 0 && inSeg(i)), home = L.items.filter(i => needOf(i) <= 0 && inSeg(i));
     const done = buy.filter(i => i.done).length;
+    const segCount = k => L.items.filter(i => needOf(i) > 0 && (k === 'all' || (k === 'home') === isHomeItem(i))).length;
+    const seg = hasHome && hasFood ? `<div class="seg" role="tablist" aria-label="Что показать">${[['all', 'Всё'], ['food', 'Еда'], ['home', 'Для дома']].map(([k, l]) =>
+      `<button role="tab" aria-selected="${listSeg === k}" class="${listSeg === k ? 'on' : ''}" data-act="listseg" data-k="${k}">${l} · ${segCount(k)}</button>`).join('')}</div>` : '';
+    const xIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>';
+    let block = '';
     const homeIcon = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 2 11.5l1.3 1.5L5 11.6V20h5v-5h4v5h5v-8.4l1.7 1.4 1.3-1.5zm5 15h-1v-5H8v5H7v-8.1l5-4.3 5 4.3z"/></svg>';
     let cat = '', html = '';
-    const ordered = CATS.flatMap(c => [...buy.filter(i => i.cat === c && !i.done), ...buy.filter(i => i.cat === c && i.done)]);
+    const ordered = listOrder(L.items).flatMap(c => [...buy.filter(i => i.cat === c && !i.done), ...buy.filter(i => i.cat === c && i.done)]);
     for (const i of ordered) {
+      const b = isHomeItem(i) ? 'Для дома' : 'Еда';
+      if (listSeg === 'all' && hasHome && hasFood && b !== block) { block = b; html += `<h2 class="block">${b}</h2>`; }
       if (i.cat !== cat) { cat = i.cat; html += `<h2 class="cat">${esc(cat)}</h2>`; }
       const notes = [
-        i.manual ? 'добавлено вручную' : esc(i.from.join(', ')),
+        i.manual ? esc((i.tags && i.tags.join(', ')) || (i.stapleIds ? '' : 'добавлено вручную')) : esc(i.from.join(', ')),
         i.spelled && i.spelled.length ? `в рецептах: ${esc(i.spelled.join(', '))}` : '',
-        i.extra ? `+${esc(fmtQty(i.extra, i.unit))} вручную` : '',
+        i.extra ? `+${esc(fmtQty(i.extra, i.unit))} ${esc((i.tags && i.tags.join(', ')) || 'вручную')}` : '',
         i.have ? `нужно ${esc(fmtQty(i.qty, i.unit))}, дома ${esc(fmtQty(i.have, i.unit))}` : '',
       ].filter(Boolean).join(' · ');
       html += `
@@ -578,22 +756,26 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   <span class="chk"></span>
   <div class="t">${esc(i.name)}${notes ? `<small>${notes}</small>` : ''}</div>
   <span class="q">${i.qty ? (i.approx ? '≈ ' : '') + esc(fmtQty(needOf(i), i.unit)) : ''}</span>
-  <button class="home-btn" data-act="have" data-id="${i.id}" aria-label="Есть дома: ${esc(i.name)}">${homeIcon}</button>
+  ${i.manual
+    ? `<button class="home-btn" data-act="delitem" data-id="${i.id}" aria-label="Удалить из списка: ${esc(i.name)}">${xIcon}</button>`
+    : `<button class="home-btn" data-act="have" data-id="${i.id}" aria-label="Есть дома: ${esc(i.name)}">${homeIcon}</button>`}
 </div>`;
     }
     return `
 ${addForm}
+${seg}
 <div class="card">
   ${L.dishes.length ? `<div class="meta"><span>Для: ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>` : ''}
   <div class="progress"><i style="width:${buy.length ? Math.round(done / buy.length * 100) : 100}%"></i></div>
   <div class="meta"><span>Куплено ${done} из ${buy.length}</span>${home.length ? `<span>есть дома: ${home.length}</span>` : ''}</div>
-  <p class="hint" style="margin-bottom:0">Значок домика — отметить, что продукт или его часть уже есть дома.</p>
+  <p class="hint" style="margin-bottom:0">Домик — продукт или его часть уже есть дома. Крестик — удалить добавленное вами.</p>
 </div>
 ${html || '<div class="empty"><b>Всё есть дома</b>Покупать ничего не нужно.</div>'}
 ${home.length ? `<details class="card"><summary>Есть дома, не покупать (${home.length})</summary>
   ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(i.name)}<small>${inPantry(i.name) ? 'всегда есть дома' : 'отмечено для этого списка'}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
+  <button class="btn" data-go="staples">+ Без рецептов</button>
   <button class="btn" data-act="copy">Скопировать список</button>
   ${done ? `<button class="btn" data-act="untick">Снять отметки</button>` : ''}
 </div>`;
@@ -616,6 +798,14 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 </div>
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
 ${errBox()}
+<label class="f">Категории «Без рецептов»</label>
+<p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить.</p>
+<div class="group">${S.staples.cats.map(c => `<div class="strow"><div class="stname"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
+  <label class="sw"><input type="checkbox" data-catcount="${esc(c.id)}"${c.count ? ' checked' : ''}> по кол-ву</label>
+  <button class="home-btn" data-act="catdel" data-id="${esc(c.id)}" aria-label="Удалить категорию ${esc(c.name)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>
+<div class="row"><input id="ncn" type="text" autocomplete="off" placeholder="Своя категория: Аптека, Дача…" aria-label="Название новой категории" style="flex:1 1 180px">
+  <select id="nck" aria-label="Тип категории" style="width:auto;flex:none"><option value="food">Еда</option><option value="home">Для дома</option></select>
+  <button class="btn" data-act="catadd">Добавить</button></div>
 <label class="f">Всегда есть дома</label>
 ${(S.pantry || []).length ? `<p class="hint">Эти продукты не попадают в список покупок. Нажмите, чтобы убрать.</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(p.name)} ✕</button>`).join('')}</div>`
   : '<p class="hint">Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».</p>'}
@@ -641,7 +831,7 @@ function openRecipe(id) {
   const d = $('#dlg');
   const inMenu = r.id in S.menu;
   d.innerHTML = `<div class="dlg">
-  <h3>${esc(r.title)}</h3>
+  <h3 tabindex="-1" autofocus>${esc(r.title)}</h3>
   ${metaLine(r)}
   <label class="f" for="dish">Категория</label>
   <select id="dish" data-id="${r.id}">${DISHES.map(c => `<option${c === r.dish ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
@@ -710,9 +900,76 @@ const ACTS = {
   },
   tick(id) {
     const i = S.list && S.list.items.find(x => x.id === id);
-    if (i) { i.done = !i.done; save(); render(); }
+    if (!i) return;
+    i.done = !i.done;
+    if (i.done && i.stapleIds) for (const sid of i.stapleIds) { const st = S.staples.items.find(x => x.id === sid); if (st) st.last = Date.now(); }
+    save(); render();
   },
   have: openHave,
+  delextra(id) {
+    const i = S.list.items.find(x => x.id === id);
+    if (!i || !i.extra) return;
+    i.qty = Math.max(0, i.qty - i.extra); i.extra = 0; i.tags = []; i.stapleIds = [];
+    if (!i.qty && !i.from.length) S.list.items = S.list.items.filter(x => x !== i);
+    save(); $('#dlg').close(); render(); toast('Добавленное убрано');
+  },
+  listseg(_, el) { listSeg = el.dataset.k; render(); },
+  stseg(_, el) { stSeg = el.dataset.k; stF = []; render(); },
+  stchip(_, el) {
+    const k = el.dataset.k;
+    stF = !k ? [] : stF.includes(k) ? stF.filter(x => x !== k) : [...stF, k];
+    render();
+  },
+  stqty(id, el) {
+    const it = S.staples.items.find(x => x.id === id);
+    if (!it) return;
+    const step = stepFor(it.unit), p = typeof S.picks[id] === 'number' ? S.picks[id] : 0;
+    const v = Number(el.dataset.d) > 0 ? (p ? p + step : it.usual || step) : Math.round((p - step) * 100) / 100;
+    if (v > 0) S.picks[id] = v; else delete S.picks[id];
+    save(); render();
+  },
+  stcheck(id) { if (S.picks[id]) delete S.picks[id]; else S.picks[id] = true; save(); render(); },
+  streset() { S.picks = {}; save(); render(); },
+  stadd() {
+    const n = addStaples();
+    save(); go('list'); toast(`Добавлено в список: ${n}`);
+  },
+  stnew(_, el) { openStaple(null, el && el.dataset.name || ''); },
+  stedit(id) { openStaple(id); },
+  stsave(id) {
+    const name = $('#sn').value.trim();
+    if (!name) { toast('Введите название'); return; }
+    const cat = $('#sc').value, c = stCat(cat);
+    const unit = c.count ? $('#su').value : '';
+    const usual = c.count ? parseFloat(String($('#sq').value).replace(',', '.')) || 0 : 0;
+    const it = id && S.staples.items.find(x => x.id === id);
+    if (it) Object.assign(it, { name, cat, unit, usual });
+    else S.staples.items.push({ id: uid(), name, cat, unit, usual, dept: '' });
+    save(); $('#dlg').close(); render(); toast(it ? 'Сохранено' : 'Добавлено');
+  },
+  stdel(id) {
+    const it = S.staples.items.find(x => x.id === id);
+    if (!it || !confirm(`Удалить «${it.name}» из «Без рецептов»?`)) return;
+    S.staples.items = S.staples.items.filter(x => x.id !== id);
+    delete S.picks[id];
+    save(); $('#dlg').close(); render(); toast('Удалено');
+  },
+  catadd() {
+    const name = $('#ncn').value.trim();
+    if (!name) return toast('Введите название категории');
+    if (S.staples.cats.some(c => c.name.toLowerCase() === name.toLowerCase())) return toast('Такая категория уже есть');
+    const kind = $('#nck').value;
+    S.staples.cats.push({ id: uid(), name, kind, count: kind === 'food', dept: '' });
+    save(); render(); toast('Категория добавлена');
+  },
+  catdel(id) {
+    const c = stCat(id), n = S.staples.items.filter(i => i.cat === id).length;
+    if (!confirm(n ? `Удалить категорию «${c.name}» и ${n} поз. в ней?` : `Удалить категорию «${c.name}»?`)) return;
+    for (const i of S.staples.items) if (i.cat === id) delete S.picks[i.id];
+    S.staples.items = S.staples.items.filter(i => i.cat !== id);
+    S.staples.cats = S.staples.cats.filter(x => x.id !== id);
+    save(); render();
+  },
   sethave(id, el) {
     const i = S.list.items.find(x => x.id === id);
     const v = parseFloat(String($('#hv').value).replace(',', '.').replace(/\s/g, ''));
@@ -749,8 +1006,10 @@ const ACTS = {
     save(); render(); toast('Убрано из «всегда есть дома»');
   },
   delitem(id) {
+    const i = S.list.items.find(x => x.id === id);
     S.list.items = S.list.items.filter(x => x.id !== id);
-    save(); $('#dlg').close(); render(); toast('Удалено из списка');
+    if ($('#dlg').open) $('#dlg').close();
+    save(); render(); toast(i ? `Удалено: ${i.name}` : 'Удалено');
   },
   untick() { S.list.items.forEach(i => { i.done = false; }); save(); render(); },
   async copy() {
@@ -780,7 +1039,7 @@ const ACTS = {
   },
   wipe() {
     if (!confirm('Удалить все рецепты, меню, список покупок и ключ с этого телефона?')) return;
-    S = blank(); save(); render(); toast('Данные удалены');
+    S = blank(); ensureState(); save(); render(); toast('Данные удалены');
   },
 };
 
@@ -828,13 +1087,24 @@ document.addEventListener('submit', e => {
     S.resultsInfo = { web, model };
   });
 });
+document.addEventListener('input', e => {
+  if (e.target.id === 'stq') { stQ = e.target.value; $('#stl').innerHTML = staplesList(); }
+});
 document.addEventListener('change', e => {
+  if (e.target.id === 'sc') { const box = $('#scount'); if (box) box.hidden = !stCat(e.target.value).count; return; }
+  if (e.target.dataset && e.target.dataset.catcount) {
+    const c = stCat(e.target.dataset.catcount);
+    c.count = e.target.checked;
+    for (const i of S.staples.items) if (i.cat === c.id && S.picks[i.id]) S.picks[i.id] = c.count ? (i.usual || 1) : true;
+    save(); return;
+  }
   if (e.target.id !== 'dish') return;
   const r = S.recipes.find(x => x.id === e.target.dataset.id);
   if (r && DISHES.includes(e.target.value)) { r.dish = e.target.value; save(); openRecipe(r.id); render(); }
 });
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });
 
+ensureState();
 render();
 
 // Рецепт, присланный через «Поделиться» (Android): ссылка или текст
@@ -864,5 +1134,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // для тестов
-window.__cub = { buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
+window.__cub = { addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
 }
