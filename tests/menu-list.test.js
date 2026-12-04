@@ -113,6 +113,7 @@ test('рецепт по ссылке: url_context, а если не поддер
       kind === 'json' ? ok(JSON.stringify(PARSED)) : kind === 'url_context' && !urlCtx ? fail(400, 'Tool url_context is not supported') : ok('Шарлотка…') });
     await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button'); await idle(p);
     assert.equal((await state(p)).results[0].title, 'Шарлотка');
+    assert.equal((await state(p)).results[0].url, 'https://eda.ru/recepty/123');
     assert.ok(p.calls.some(c => c.includes(urlCtx ? 'url_context→200' : 'google_search→200')), p.calls.join(', '));
     assert.deepEqual(p.errs, []);
     await p.close();
@@ -132,15 +133,22 @@ test('ссылка не открывается (Gemini молчит) — не в
   const many = Array.from({ length: 6 }, (_, i) => ({ ...PARSED[0], id: 'old' + i, title: 'Старый ' + i }));
   const p = await open({ data: { recipes: [], results: many, settings: { key: 'x' } }, gemini: ({ kind }) =>
     kind === 'url_context' ? HANG : kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…') });
-  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await p.evaluate(() => {
+    window.scrollTo(0, document.body.scrollHeight);
+    // все шаги, которые показал индикатор
+    window.__steps = [];
+    new MutationObserver(() => document.querySelectorAll('#main .busy .lbl').forEach(e => {
+      if (window.__steps.at(-1) !== e.textContent) window.__steps.push(e.textContent);
+    })).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await pasteUrl(p, 'https://eda.ru/recepty/123');
   await p.waitForSelector('#paste[open] .busy');
   assert.equal(await p.$$eval('#main .busy', x => x.length), 1, 'индикатор один — в карточке');
   assert.match(await p.textContent('#paste .busy'), /Открываю страницу/);
   await p.waitForTimeout(300);
   assert.ok(await inView(p, '#paste .busy'), 'индикатор на экране');
-  await p.waitForFunction(() => /через Google/.test(document.querySelector('#paste .busy')?.textContent || ''));
   await idle(p);
+  assert.deepEqual(await p.evaluate(() => window.__steps), ['Открываю страницу с рецептом…', 'Страница не открылась напрямую — ищу её через Google…', 'Рецепт найден — разбираю ингредиенты…']);
   const s = await state(p);
   assert.deepEqual(s.results.map(r => r.title), ['Шарлотка']);
   assert.ok(p.calls.some(c => c.includes('url_context→hang')) && p.calls.some(c => c.includes('google_search→200')), p.calls.join(', '));
@@ -156,8 +164,32 @@ test('Gemini не отвечает совсем — понятная ошибк�
   await pasteUrl(p, 'https://eda.ru/recepty/123');
   await idle(p);
   assert.match(await p.textContent('#paste .err'), /Не удалось прочитать рецепт по этой ссылке/);
+  assert.match(await p.textContent('#paste .err details'), /Открыть страницу: нет ответа[\s\S]*Найти страницу через Google: нет ответа[\s\S]*Найти рецепт по названию: нет ответа/, 'в подробностях видно, что пробовали');
   assert.equal(await p.$$eval('#main .err', x => x.length), 1);
   assert.ok(await p.$eval('[data-act=parse]', b => !b.disabled));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('сайт не пускает Gemini (как menunedeli.ru) — рецепт ищется по названию, с честной пометкой', async () => {
+  const URL_ = 'https://menunedeli.ru/recipe/klassicheskij-recept-pelmenej/';
+  const prompts = [];
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => {
+    prompts.push(prompt);
+    if (kind === 'json') return ok(JSON.stringify([{ ...PARSED[0], title: 'Пельмени классические' }]));
+    if (kind === 'url_context') return HANG;
+    if (/не открывается/.test(prompt)) return [200, { candidates: [{ content: { parts: [{ text: 'Пельмени классические…' }] },
+      groundingMetadata: { groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/MN', title: 'menunedeli.ru' } }] } }] }];
+    return ok('РЕЦЕПТА НЕТ');
+  } });
+  await pasteUrl(p, URL_);
+  await idle(p);
+  assert.ok(prompts.some(t => /не открывается[\s\S]*сначала на сайте menunedeli\.ru/.test(t)), 'ищем по названию на том же сайте');
+  const r = (await state(p)).results[0];
+  assert.equal(r.title, 'Пельмени классические');
+  assert.equal(r.url, 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/MN', 'ссылка — на найденную страницу');
+  assert.equal(r.source, 'menunedeli.ru');
+  assert.match(await p.textContent('#main .hint'), /найден через Google по названию/);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

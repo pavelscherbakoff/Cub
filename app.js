@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 20;
+const VERSION = 21;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -227,7 +227,7 @@ function needKey() {
 }
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
-const LIMIT_MS = { json: 45000, search: 60000 };
+const LIMIT_MS = { json: 45000, search: 60000, url: 35000 }; // чтение страницы обычно 5–20 с; дольше — значит, она не открывается
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Отменено'); } }
@@ -260,14 +260,14 @@ async function callModel(model, body, kind = 'json') {
   lastMeta = c.groundingMetadata || null;
   return text;
 }
-async function gemini(body, kind = 'json') {
+async function gemini(body, kind = 'json', limit = kind) {
   needKey();
   let last;
   const chain = await modelChain(kind);
   for (const m of chain) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const t = await callModel(m, body, kind);
+        const t = await callModel(m, body, limit);
         lastModel = m;
         S.okModel = { ...(S.okModel || {}), [kind]: m };
         return t;
@@ -322,25 +322,47 @@ const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
 const NO_RECIPE = 'РЕЦЕПТА НЕТ';
 async function importUrl(url) {
   const ask = how => `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
-  const attempt = async (how, tool) => {
+  const log = [];
+  const attempt = async (name, prompt, tool, limit) => {
     try {
-      const t = await gemini({ ...user(ask(how)), tools: [tool] }, 'search');
-      return t.includes(NO_RECIPE) ? '' : t;
+      const t = await gemini({ ...user(prompt), tools: [tool] }, 'search', limit);
+      if (!t.includes(NO_RECIPE)) return t;
+      log.push(`${name}: Gemini ответил, что рецепта не нашёл`);
     } catch (e) {
       if (!(e instanceof GemErr) || e.fatal) throw e;
-      return '';
+      log.push(`${name}: ${e.status === 'timeout' ? 'нет ответа' : e.message}${e.raw ? ' — ' + e.raw : ''}`);
     }
+    return '';
   };
+  const host = hostOf(url);
   step('Открываю страницу с рецептом…');
-  let text = await attempt('Открой страницу', { url_context: {} });
-  if (!text) { step('Страница не открылась напрямую — ищу её через Google…'); text = await attempt('Найди через поиск Google страницу', { google_search: {} }); }
-  if (!text) throw new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».');
-  step('Страница прочитана — разбираю ингредиенты…');
-  const res = await structure(text + '\nСсылка на рецепт: ' + url);
-  let host = '';
-  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { /* не ссылка */ }
-  for (const r of res) { if (!r.url) r.url = safeUrl(url); if (!r.source) r.source = host; }
-  return res;
+  let text = await attempt('Открыть страницу', ask('Открой страницу'), { url_context: {} }, 'url');
+  if (!text) {
+    step('Страница не открылась напрямую — ищу её через Google…');
+    text = await attempt('Найти страницу через Google', ask('Найди через поиск Google страницу'), { google_search: {} });
+  }
+  let similar = false;
+  if (!text) {
+    // Часть сайтов не пускает сервер Google к странице и не находится по точному адресу.
+    // По адресу обычно понятно блюдо — ищем этот рецепт по названию: на том же сайте, иначе на другом.
+    step('Страница недоступна для Gemini — ищу этот рецепт по названию…');
+    text = await attempt('Найти рецепт по названию', `Страница ${url} не открывается. По адресу понятно, какое это блюдо (слова в адресе — русские слова латиницей). Найди через поиск Google рецепт этого блюда: сначала на сайте ${host}, а если там не найдётся — самый близкий рецепт на другом известном сайте с рецептами.
+Выпиши его полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если ничего не нашлось — ответь только «${NO_RECIPE}».`, { google_search: {} });
+    similar = !!text;
+  }
+  if (!text) {
+    const e = new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».');
+    e.raw = log.join('\n');
+    throw e;
+  }
+  const page = similar && groundedSources(lastMeta)[0];
+  step('Рецепт найден — разбираю ингредиенты…');
+  const res = await structure(text + (similar ? '' : '\nСсылка на рецепт: ' + url));
+  for (const r of res) {
+    if (similar) { r.url = page ? page.uri : ''; if (!r.source && page) r.source = page.domain; }
+    else { if (!r.url) r.url = safeUrl(url); if (!r.source) r.source = host; }
+  }
+  return { res, similar };
 }
 
 // Возвращает { res, web, model }: web=false — поиск Google был недоступен, рецепты от Gemini без поиска
@@ -798,7 +820,7 @@ const VIEWS = {
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busyAt === 'paste' ? '' : busyBox()}
 ${busyAt === 'paste' ? '' : errBox()}
-${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста' })[S.resultsInfo.from] || (S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты')} · ${esc(S.resultsInfo.model)}</p>` : ''}
+${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' })[S.resultsInfo.from] || (S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты')} · ${esc(S.resultsInfo.model)}</p>` : ''}
 ${S.results.map(r => `
 <article class="card">
   <h3>${esc(r.title)}</h3>
@@ -1357,9 +1379,10 @@ function parseInput(t, at = '') {
   const onlyUrl = m && t.replace(m[0], '').trim().length < 40;
   if (onlyUrl) {
     return run('Читаю рецепт по ссылке… Обычно это 10–30 секунд.', async () => {
-      S.results = await importUrl(m[0]);
-      if (!S.results.length) throw new Error('На странице не нашлось рецепта с ингредиентами.');
-      S.resultsInfo = { model: lastModel, from: 'url' };
+      const { res, similar } = await importUrl(m[0]);
+      if (!res.length) throw new Error('На странице не нашлось рецепта с ингредиентами.');
+      S.results = res;
+      S.resultsInfo = { model: lastModel, from: similar ? 'similar' : 'url' };
     }, at);
   }
   return run('Разбираю рецепт…', async () => {
