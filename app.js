@@ -22,7 +22,7 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 4;
+const VERSION = 5;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -256,9 +256,14 @@ const RULES = `Правила для ингредиентов:
 servings — число порций (если не указано, оцени по количеству продуктов). url — только если в тексте есть настоящая ссылка на рецепт, иначе пустая строка. source — название сайта.
 `;
 
+// Названия продуктов из сохранённых рецептов — чтобы Gemini писал тот же продукт так же
+function knownNames() {
+  const names = [...new Set(S.recipes.flatMap(r => r.ingredients.map(i => CubIng.canon(i.name).name)).filter(Boolean))].slice(0, 300);
+  return names.length ? `\n- Уже известные названия продуктов: ${names.join('; ')}. Если продукт тот же самый — пиши название ТОЧНО так же. Разные продукты не объединяй (сливочное и растительное масло, сахар и сахарная пудра, лук и зелёный лук — разные).` : '';
+}
 async function toJson(task) {
   const out = await gemini({
-    ...user(task + '\n' + RULES + `\n- dish: категория блюда из списка. Суп, борщ, щи → «Супы»; основное блюдо из говядины, свинины, баранины, фарша → «Мясо»; из курицы, индейки, утки → «Птица»; из рыбы и морепродуктов → «Рыба»; каши, омлеты, сырники → «Завтраки»; пироги, блины, пицца, хлеб → «Выпечка»; сладкое → «Десерты».`),
+    ...user(task + '\n' + RULES + knownNames() + `\n- dish: категория блюда из списка. Суп, борщ, щи → «Супы»; основное блюдо из говядины, свинины, баранины, фарша → «Мясо»; из курицы, индейки, утки → «Птица»; из рыбы и морепродуктов → «Рыба»; каши, омлеты, сырники → «Завтраки»; пироги, блины, пицца, хлеб → «Выпечка»; сладкое → «Десерты».`),
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
   }, 'json');
   let arr;
@@ -301,7 +306,7 @@ servings — число порций. source — «Gemini». url — пуста�
 
 // ---------- Список покупок ----------
 function buildList() {
-  const map = new Map();
+  const entries = [];
   const dishes = [];
   const now = Date.now();
   for (const [id, serv] of Object.entries(S.menu)) {
@@ -310,17 +315,10 @@ function buildList() {
     const f = serv / r.servings;
     dishes.push({ title: r.title, servings: serv });
     r.lastUsed = now;
-    for (const i of r.ingredients) {
-      const k = i.name + '|' + i.unit;
-      let e = map.get(k);
-      if (!e) { e = { id: uid(), name: i.name, unit: i.unit, qty: 0, cat: i.cat, from: [], done: false }; map.set(k, e); }
-      e.qty += i.qty * f;
-      if (!e.from.includes(r.title)) e.from.push(r.title);
-    }
+    for (const i of r.ingredients) entries.push({ name: i.name, qty: i.qty * f, unit: i.unit, cat: i.cat, from: r.title });
   }
-  // «по вкусу» не нужен, если этот же продукт уже есть с количеством
-  const counted = new Set([...map.values()].filter(e => e.unit !== 'по вкусу').map(e => e.name));
-  const items = [...map.values()].filter(e => e.unit !== 'по вкусу' || !counted.has(e.name));
+  // разные записи одного продукта («яйца» / «яйцо куриное», «лук 1 шт» / «лук 150 г») сводятся в одну строку
+  const items = CubIng.merge(entries).map(e => ({ ...e, id: uid(), done: false }));
   items.sort((a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || a.name.localeCompare(b.name, 'ru'));
   S.list = { created: now, dishes, items };
 }
@@ -330,7 +328,7 @@ function listText() {
   let cat = '';
   for (const i of S.list.items) {
     if (i.cat !== cat) { cat = i.cat; lines.push('', cat + ':'); }
-    lines.push(`${i.done ? '✓' : '☐'} ${i.name} — ${fmtQty(i.qty, i.unit)}`);
+    lines.push(`${i.done ? '✓' : '☐'} ${i.name} — ${i.approx ? '≈ ' : ''}${fmtQty(i.qty, i.unit)}`);
   }
   return lines.join('\n').replace(/\n{3,}/g, '\n\n');
 }
@@ -450,8 +448,8 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
       html += `
 <div class="buy ${i.done ? 'on' : ''}" data-act="tick" data-id="${i.id}" role="checkbox" aria-checked="${i.done}" tabindex="0">
   <span class="chk"></span>
-  <div class="t">${esc(i.name)}<small>${esc(i.from.join(', '))}</small></div>
-  <span class="q">${esc(fmtQty(i.qty, i.unit))}</span>
+  <div class="t">${esc(i.name)}<small>${esc(i.from.join(', '))}${i.spelled && i.spelled.length ? ` · в рецептах: ${esc(i.spelled.join(', '))}` : ''}</small></div>
+  <span class="q">${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span>
 </div>`;
     }
     return `
