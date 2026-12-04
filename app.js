@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 19;
+const VERSION = 20;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -213,6 +213,7 @@ function explain(status, msg) {
   if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
   if (status === 404) return 'Ни одна из моделей Gemini не найдена. Нажмите «Проверить ключ» в настройках и очистите поле «Модель».';
   if (status === 503 || status === 500) return 'Серверы Gemini сейчас перегружены (все модели). Попробуйте через пару минут.';
+  if (status === 'timeout') return 'Gemini слишком долго не отвечает. Попробуйте ещё раз; если это ссылка — откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».';
   if (status === -1) return 'Gemini вернул пустой ответ. Попробуйте переформулировать запрос.';
   return `Ошибка Gemini (${status}).`;
 }
@@ -224,15 +225,33 @@ function needKey() {
   if (!S.settings.key) throw new Error('Нет ключа Gemini. Откройте настройки (шестерёнка вверху) и вставьте ключ.');
   return S.settings.key;
 }
-async function request(url, opts) {
-  try { return await fetch(url, opts); }
+// Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
+// а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
+const LIMIT_MS = { json: 45000, search: 60000 };
+const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
+let runCtl = null;
+class Cancelled extends Error { constructor() { super('Отменено'); } }
+async function request(url, opts, ms = limitMs('json')) {
+  const ctl = new AbortController(), outer = runCtl;
+  let timedOut = false;
+  const t = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
+  const stop = () => ctl.abort();
+  if (outer) { if (outer.signal.aborted) throw new Cancelled(); outer.signal.addEventListener('abort', stop); }
+  try {
+    const r = await fetch(url, { ...opts, signal: ctl.signal });
+    await r.clone().text(); // тело тоже читается под таймаутом
+    return r;
+  }
   catch (e) {
+    if (outer && outer.signal.aborted) throw new Cancelled();
+    if (timedOut) throw new GemErr('timeout', '');
     throw new Error(navigator.onLine === false ? 'Нет интернета. Поиск рецептов работает только онлайн.' : 'Не удалось связаться с Gemini. Проверьте интернет или VPN.');
   }
+  finally { clearTimeout(t); if (outer) outer.signal.removeEventListener('abort', stop); }
 }
-async function callModel(model, body) {
+async function callModel(model, body, kind = 'json') {
   const r = await request(`${API}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(needKey())}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, limitMs(kind));
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new GemErr(r.status, j.error && j.error.message);
   const c = j.candidates && j.candidates[0];
@@ -248,13 +267,13 @@ async function gemini(body, kind = 'json') {
   for (const m of chain) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const t = await callModel(m, body);
+        const t = await callModel(m, body, kind);
         lastModel = m;
         S.okModel = { ...(S.okModel || {}), [kind]: m };
         return t;
       }
       catch (e) {
-        if (!(e instanceof GemErr) || e.fatal) throw e;
+        if (!(e instanceof GemErr) || e.fatal || e.status === 'timeout') throw e; // долго ждали — другие модели не пробуем
         if (!last || last.status === -1 || e.status === 429) last = e;
         if ((e.status === 503 || e.status === 500) && attempt === 0) { await sleep(2500); continue; }
         break; // лимит, нет модели, модель не умеет поиск — следующая модель
@@ -312,8 +331,11 @@ async function importUrl(url) {
       return '';
     }
   };
-  const text = await attempt('Открой страницу', { url_context: {} }) || await attempt('Найди через поиск Google страницу', { google_search: {} });
+  step('Открываю страницу с рецептом…');
+  let text = await attempt('Открой страницу', { url_context: {} });
+  if (!text) { step('Страница не открылась напрямую — ищу её через Google…'); text = await attempt('Найди через поиск Google страницу', { google_search: {} }); }
   if (!text) throw new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».');
+  step('Страница прочитана — разбираю ингредиенты…');
   const res = await structure(text + '\nСсылка на рецепт: ' + url);
   let host = '';
   try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { /* не ссылка */ }
@@ -739,6 +761,17 @@ const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Без рецептов', list: 'Покупки', settings: 'Настройки' };
 let busy = '', err = '', errRaw = '';
+let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'paste' — индикатор в карточке «Свой рецепт»
+let pasteOpen = false, pasteText = '';
+const busyBox = () => busy ? `<div class="busy" aria-live="polite"><span class="spin"></span><span class="lbl">${esc(busy)}</span><span class="sec">${busySec()}</span>
+  <button class="btn sm" data-act="cancelrun" type="button">Отменить</button></div>` : '';
+const busySec = () => { const s = Math.round((Date.now() - busyStart) / 1000); return s >= 3 ? `${s} с` : ''; };
+// новый шаг долгого действия — без перерисовки экрана
+function step(label) {
+  if (!busy) return;
+  busy = label;
+  document.querySelectorAll('#main .busy .lbl').forEach(e => { e.textContent = label; });
+}
 
 function errBox() {
   if (!err) return '';
@@ -763,8 +796,8 @@ const VIEWS = {
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
-${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
-${errBox()}
+${busyAt === 'paste' ? '' : busyBox()}
+${busyAt === 'paste' ? '' : errBox()}
 ${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста' })[S.resultsInfo.from] || (S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты')} · ${esc(S.resultsInfo.model)}</p>` : ''}
 ${S.results.map(r => `
 <article class="card">
@@ -777,11 +810,12 @@ ${S.results.map(r => `
     : `<button class="btn primary" data-act="save" data-id="${r.id}">Сохранить</button>`}${siteLink(r)}</div>
 </article>`).join('')}
 ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома, — Gemini найдёт рецепты в интернете. Или вставьте ссылку на понравившийся рецепт.</div>` : ''}
-<details class="card"${S.pasteOpen ? ' open' : ''}><summary>Свой рецепт: ссылка или текст</summary>
+<details class="card" id="paste"${pasteOpen || busyAt === 'paste' ? ' open' : ''}><summary>Свой рецепт: ссылка или текст</summary>
   <p class="hint">Вставьте ссылку на страницу с рецептом — Gemini прочитает её сам. Или скопируйте текст рецепта с сайта или из сообщения.
   На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
-  <textarea id="pt" placeholder="https://… или текст рецепта со списком ингредиентов"></textarea>
+  <textarea id="pt" placeholder="https://… или текст рецепта со списком ингредиентов">${esc(pasteText)}</textarea>
   <div class="row"><button class="btn primary" data-act="parse" ${busy ? 'disabled' : ''}>Разобрать</button></div>
+  ${busyAt === 'paste' ? busyBox() + errBox() : ''}
 </details>`;
   },
 
@@ -916,7 +950,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
   <button class="btn primary" data-act="savesettings">Сохранить</button>
   <button class="btn" data-act="testkey" ${busy ? 'disabled' : ''}>Проверить ключ</button>
 </div>
-${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
+${busyBox()}
 ${errBox()}
 <label class="f">Категории «Без рецептов»</label>
 <p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
@@ -945,7 +979,7 @@ function render() {
 }
 function go(v) {
   const from = S.view;
-  S.view = v; err = ''; errRaw = ''; save(); render(); window.scrollTo(0, 0);
+  S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render(); window.scrollTo(0, 0);
   if (window.CubUI) CubUI.onGo(from, v);
 }
 
@@ -1051,10 +1085,25 @@ function openEdit(id) {
 const editOpen = id => $('#dlg').open && !!document.querySelector(`#dlg [data-edit="${CSS.escape(id)}"]`);
 
 // ---------- Действия ----------
-async function run(label, fn) {
-  busy = label; err = ''; errRaw = ''; render();
-  try { await fn(); } catch (e) { err = e.message || String(e); errRaw = e.raw || ''; }
+async function run(label, fn, at = '') {
+  busy = label; busyAt = at; busyStart = Date.now(); err = ''; errRaw = '';
+  const ctl = runCtl = new AbortController();
+  render();
+  const show = sel => { const e = $(sel); if (e) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  show('#main .busy');
+  clearInterval(busyTick);
+  busyTick = setInterval(() => document.querySelectorAll('#main .busy .sec').forEach(e => { e.textContent = busySec(); }), 1000);
+  let ok = false;
+  try { await fn(); ok = true; }
+  catch (e) { if (!(e instanceof Cancelled)) { err = e.message || String(e); errRaw = e.raw || ''; } }
+  clearInterval(busyTick);
+  if (runCtl === ctl) runCtl = null;
   busy = ''; save(); render();
+  // результат или ошибка появляются там, куда смотрит пользователь
+  if (ok && at === 'paste' && S.view === 'search') show('#main article.card');
+  else if (err) show('#main .err');
+  if (!ok) busyAt = at; // ошибка остаётся рядом с полем, откуда начали
+  else busyAt = '';
 }
 
 const ACTS = {
@@ -1068,8 +1117,10 @@ const ACTS = {
   parse() {
     const t = $('#pt').value.trim();
     if (!t) return toast('Вставьте ссылку или текст рецепта');
-    parseInput(t);
+    pasteText = t; pasteOpen = true;
+    parseInput(t, 'paste');
   },
+  cancelrun() { if (runCtl) runCtl.abort(); },
   open: openRecipe,
   edopen(id) { if (aiEd && aiEd.id !== id) aiEd = null; openEdit(id); },
   edhint(_, el) {
@@ -1301,7 +1352,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button],[role=checkbox]')) { e.preventDefault(); e.target.click(); }
 });
 // Ссылка → читаем страницу; иначе разбираем как текст рецепта
-function parseInput(t) {
+function parseInput(t, at = '') {
   const m = t.match(URL_RE);
   const onlyUrl = m && t.replace(m[0], '').trim().length < 40;
   if (onlyUrl) {
@@ -1309,15 +1360,19 @@ function parseInput(t) {
       S.results = await importUrl(m[0]);
       if (!S.results.length) throw new Error('На странице не нашлось рецепта с ингредиентами.');
       S.resultsInfo = { model: lastModel, from: 'url' };
-    });
+    }, at);
   }
   return run('Разбираю рецепт…', async () => {
     const res = await structure(t);
     if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
     S.results = res;
     S.resultsInfo = { model: lastModel, from: 'text' };
-  });
+  }, at);
 }
+
+// карточка «Свой рецепт» остаётся открытой после перерисовки
+document.addEventListener('toggle', e => { if (e.target.id === 'paste') pasteOpen = e.target.open; }, true);
+document.addEventListener('input', e => { if (e.target.id === 'pt') pasteText = e.target.value; });
 
 document.addEventListener('submit', e => {
   if (e.target.id === 'af') { e.preventDefault(); return addManual($('#an').value); }
@@ -1328,6 +1383,7 @@ document.addEventListener('submit', e => {
   S.query = q;
   $('#q').blur();
   if (URL_RE.test(q)) return parseInput(q);
+  busyAt = '';
   run('Ищу рецепты в интернете… Обычно это 10–30 секунд.', async () => {
     const { res, web, model } = await findRecipes(q);
     if (!res.length) throw new Error('Ничего не нашлось. Попробуйте сформулировать иначе.');

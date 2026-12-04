@@ -24,8 +24,10 @@ async function close() { if (browser) await browser.close(); browser = null; }
  * Открыть приложение.
  * data — содержимое localStorage['cub.v1'] (объект, строка или undefined — пустой телефон);
  * gemini({ model, kind, prompt, body }) → [status, payload]; kind: 'json' | 'google_search' | 'url_context';
+ * gemini может вернуть HANG — тогда ответа не будет вовсе.
  * models — список моделей, который отдаёт GET models (или [status, payload]).
  */
+const HANG = Symbol('hang');
 async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP, touch = false } = {}) {
   const b = await launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
@@ -50,7 +52,8 @@ async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP,
     const model = (new URL(r.request().url()).pathname.match(/models\/([^:]+)/) || [])[1];
     const kind = body.tools ? Object.keys(body.tools[0])[0] : 'json';
     const res = gemini({ model, kind, prompt: body.contents[0].parts[0].text, body });
-    p.calls.push(`${model}/${kind}→${res[0]}`);
+    p.calls.push(`${model}/${kind}→${res === HANG ? 'hang' : res[0]}`);
+    if (res === HANG) return; // Gemini не отвечает: запрос висит, пока приложение его не прервёт
     await send(res);
   });
   // данные кладём до запуска приложения
@@ -72,4 +75,4 @@ const items = s => Object.fromEntries(s.list.items.map(i => [i.name, i]));
 const go = (p, view) => p.click(view === 'settings' ? 'header [data-go=settings]' : `.tabs [data-go=${view}]`);
 const VIEWS = ['search', 'recipes', 'menu', 'staples', 'list', 'settings'];
 
-module.exports = { ROOT, APP, MODELS, ing, recipe, ok, fail, launch, close, open, state, stored, idle, items, go, VIEWS };
+module.exports = { HANG, ROOT, APP, MODELS, ing, recipe, ok, fail, launch, close, open, state, stored, idle, items, go, VIEWS };

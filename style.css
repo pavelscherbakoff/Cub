@@ -122,7 +122,10 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
 .empty{text-align:center;color:var(--muted);padding:40px 16px}
 .empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
 .empty .btn,.empty+.row{margin-top:12px}
-.busy{display:flex;align-items:center;gap:10px;padding:14px;color:var(--muted)}
+.busy{display:flex;align-items:center;gap:10px;padding:14px;color:var(--muted);flex-wrap:wrap}
+.busy .lbl{flex:1;min-width:0}
+.busy .sec{font-variant-numeric:tabular-nums;font-size:.85em}
+.busy .btn{padding:6px 12px;min-height:0;font-size:.85em}
 .spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent-2);
   animation:sp .9s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}

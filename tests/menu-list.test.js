@@ -1,7 +1,7 @@
 // Меню по категориям, сведение разных записей продукта, список: вручную, «есть дома», удаление, копирование, «Поделиться».
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { open, close, ing, recipe, ok, fail, state, idle, items, go, APP } = require('./helpers');
+const { open, close, ing, recipe, ok, fail, state, idle, items, go, APP, HANG } = require('./helpers');
 after(close);
 
 test('категории блюд угадываются, «Предложить меню» берёт нужное число из каждой категории', async () => {
@@ -117,6 +117,63 @@ test('рецепт по ссылке: url_context, а если не поддер
     assert.deepEqual(p.errs, []);
     await p.close();
   }
+});
+
+// Карточка «Свой рецепт» внизу страницы: прокручиваем к ней, как на телефоне
+async function pasteUrl(p, url) {
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 1500; });
+  await p.click('#paste summary');
+  await p.fill('#pt', url);
+  await p.click('[data-act=parse]');
+}
+const inView = (p, sel) => p.$eval(sel, e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+
+test('ссылка не открывается (Gemini молчит) — не висит: поиск через Google, ход виден прямо в карточке', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ ...PARSED[0], id: 'old' + i, title: 'Старый ' + i }));
+  const p = await open({ data: { recipes: [], results: many, settings: { key: 'x' } }, gemini: ({ kind }) =>
+    kind === 'url_context' ? HANG : kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…') });
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await pasteUrl(p, 'https://eda.ru/recepty/123');
+  await p.waitForSelector('#paste[open] .busy');
+  assert.equal(await p.$$eval('#main .busy', x => x.length), 1, 'индикатор один — в карточке');
+  assert.match(await p.textContent('#paste .busy'), /Открываю страницу/);
+  await p.waitForTimeout(300);
+  assert.ok(await inView(p, '#paste .busy'), 'индикатор на экране');
+  await p.waitForFunction(() => /через Google/.test(document.querySelector('#paste .busy')?.textContent || ''));
+  await idle(p);
+  const s = await state(p);
+  assert.deepEqual(s.results.map(r => r.title), ['Шарлотка']);
+  assert.ok(p.calls.some(c => c.includes('url_context→hang')) && p.calls.some(c => c.includes('google_search→200')), p.calls.join(', '));
+  await p.waitForTimeout(500);
+  assert.ok(await inView(p, 'article.card'), 'после разбора виден результат');
+  assert.equal(await p.inputValue('#pt'), 'https://eda.ru/recepty/123', 'ссылка в поле не пропала');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('Gemini не отвечает совсем — понятная ошибка рядом с полем, а не вечная загрузка', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
+  await pasteUrl(p, 'https://eda.ru/recepty/123');
+  await idle(p);
+  assert.match(await p.textContent('#paste .err'), /Не удалось прочитать рецепт по этой ссылке/);
+  assert.equal(await p.$$eval('#main .err', x => x.length), 1);
+  assert.ok(await p.$eval('[data-act=parse]', b => !b.disabled));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('долгий разбор можно отменить', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
+  await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button');
+  await p.waitForSelector('#main .busy');
+  assert.ok(!(await p.$('#paste .busy')), 'из поиска индикатор — сверху');
+  await p.click('#main .busy [data-act=cancelrun]');
+  await idle(p);
+  assert.equal(await p.$('#main .err'), null, 'отмена — не ошибка');
+  assert.deepEqual((await state(p)).results, []);
+  assert.deepEqual(p.errs, []);
+  await p.close();
 });
 
 test('«Поделиться» с Android открывает разбор ссылки', async () => {
