@@ -4,8 +4,25 @@
 const CATS = ['Овощи и фрукты', 'Мясо и рыба', 'Молочное и яйца', 'Хлеб и выпечка', 'Бакалея',
   'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
 const UNITS = ['г', 'мл', 'шт', 'по вкусу'];
+// Категории блюд
+const DISHES = ['Завтраки', 'Супы', 'Мясо', 'Птица', 'Рыба', 'Гарниры', 'Салаты', 'Закуски', 'Выпечка', 'Десерты', 'Напитки', 'Другое'];
+// Угадывание категории по названию — для рецептов, сохранённых до появления категорий
+const DISH_GUESS = [
+  ['Супы', /суп|борщ|(?:^|[^а-яё])щи(?![а-яё])|солянк|(?:^|[^а-яё])уха(?![а-яё])|рассольник|окрошк|харчо|бульон|гаспачо|свекольник/i],
+  ['Десерты', /торт|десерт|пирожн|мусс|чизкейк|тирамису|пудинг|морожен|панна|желе|печенье|кекс|маффин|брауни/i],
+  ['Выпечка', /пирог|пирож|хлеб|булк|блин|оладь|пицц|лепёшк|лепешк|ватруш|(?:^|[^а-яё])киш(?![а-яё])|хачапури/i],
+  ['Салаты', /салат|винегрет/i],
+  ['Завтраки', /омлет|яичниц|сырник|каша|гранол|тост|шакшук/i],
+  ['Рыба', /рыб|лосос|сёмг|семг|треск|форел|тунец|скумбри|креветк|кальмар|мид[иі]|судак|минтай/i],
+  ['Птица', /кур[иое]|курин|цыпл|индейк|утк|утин|гус/i],
+  ['Мясо', /говяд|свин|баран|телят|фарш|котлет|плов|гуляш|стейк|шашлык|мясо|мясн|бефстроган|тефтел|голубц|пельмен/i],
+  ['Гарниры', /пюре|(?:^|[^а-яё])рис(?![а-яё])|гречк|макарон|паст[аы]|спагетти|картоф|овощ|рагу/i],
+  ['Напитки', /компот|морс|смузи|коктейл|лимонад|какао|глинтвейн/i],
+  ['Закуски', /закуск|бутерброд|канапе|паштет|рулет|брускет/i],
+];
+const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 3;
+const VERSION = 4;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -13,6 +30,7 @@ const SCHEMA = {
     type: 'OBJECT',
     properties: {
       title: { type: 'STRING' },
+      dish: { type: 'STRING', enum: DISHES },
       servings: { type: 'INTEGER' },
       time: { type: 'STRING' },
       source: { type: 'STRING' },
@@ -33,7 +51,7 @@ const SCHEMA = {
       },
       steps: { type: 'ARRAY', items: { type: 'STRING' } },
     },
-    required: ['title', 'servings', 'ingredients'],
+    required: ['title', 'dish', 'servings', 'ingredients'],
   },
 };
 
@@ -53,6 +71,8 @@ function load() {
   return blank();
 }
 let S = load();
+for (const r of S.recipes) if (!DISHES.includes(r.dish)) r.dish = guessDish(r.title);
+if (!S.plan) S.plan = {};
 if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(S.settings.model)) S.settings.model = ''; // старые значения → авто
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
@@ -112,6 +132,7 @@ function cleanRecipe(r) {
   return {
     id: uid(),
     title: String(r.title || 'Без названия').trim(),
+    dish: DISHES.includes(r.dish) ? r.dish : guessDish(String(r.title || '')),
     servings: Math.max(1, Math.round(Number(r.servings) || 4)),
     time: String(r.time || '').trim(),
     source: String(r.source || '').trim(),
@@ -237,7 +258,7 @@ servings — число порций (если не указано, оцени �
 
 async function toJson(task) {
   const out = await gemini({
-    ...user(task + '\n' + RULES),
+    ...user(task + '\n' + RULES + `\n- dish: категория блюда из списка. Суп, борщ, щи → «Супы»; основное блюдо из говядины, свинины, баранины, фарша → «Мясо»; из курицы, индейки, утки → «Птица»; из рыбы и морепродуктов → «Рыба»; каши, омлеты, сырники → «Завтраки»; пироги, блины, пицца, хлеб → «Выпечка»; сладкое → «Десерты».`),
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
   }, 'json');
   let arr;
@@ -314,18 +335,24 @@ function listText() {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
-// Предложить N блюд: сначала те, что давно (или никогда) не готовили, с долей случайности
-function suggest(n) {
-  const day = 864e5;
-  const pool = S.recipes.map(r => ({ r, k: Math.floor((r.lastUsed || 0) / (7 * day)), x: Math.random() }));
-  pool.sort((a, b) => a.k - b.k || a.x - b.x);
+// Предложить меню по плану { категория: сколько блюд }.
+// В каждой категории сначала те блюда, что давно (или никогда) не готовили, с долей случайности.
+function suggest() {
+  const week = 7 * 864e5;
   S.menu = {};
-  for (const { r } of pool.slice(0, n)) S.menu[r.id] = r.servings;
+  for (const [cat, n] of Object.entries(S.plan)) {
+    if (!n) continue;
+    const pool = S.recipes.filter(r => r.dish === cat)
+      .map(r => ({ r, k: Math.floor((r.lastUsed || 0) / week), x: Math.random() }))
+      .sort((a, b) => a.k - b.k || a.x - b.x);
+    for (const { r } of pool.slice(0, n)) S.menu[r.id] = r.servings;
+  }
 }
+const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => r.dish === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', list: 'Покупки', settings: 'Настройки' };
-let busy = '', err = '', errRaw = '', suggestN = 3;
+let busy = '', err = '', errRaw = '';
 
 function errBox() {
   if (!err) return '';
@@ -336,7 +363,7 @@ function ingList(ings, f = 1) {
 }
 function metaLine(r) {
   const u = safeUrl(r.url);
-  return `<div class="meta"><span>${portions(r.servings)}</span>${r.time ? `<span>${esc(r.time)}</span>` : ''}${
+  return `<div class="meta"><span class="tag">${esc(r.dish)}</span><span>${portions(r.servings)}</span>${r.time ? `<span>${esc(r.time)}</span>` : ''}${
     u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.source || 'источник')}</a>` : r.source ? `<span>${esc(r.source)}</span>` : ''}</div>`;
 }
 const isSaved = r => S.recipes.some(x => x.id === r.id);
@@ -374,26 +401,30 @@ ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем 
   recipes() {
     if (!S.recipes.length) return `<div class="empty"><b>Пока нет рецептов</b>Найдите блюда на вкладке «Поиск» и нажмите «Сохранить».</div><button class="btn primary wide" data-go="search">Искать рецепты</button>`;
     return `<p class="hint">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>` +
-      S.recipes.map(r => `
+      byDish().map(([cat, list]) => `<h2 class="cat">${esc(cat)} · ${list.length}</h2>` + list.map(r => `
 <div class="item" data-act="open" data-id="${r.id}" role="button" tabindex="0">
   <div class="t"><b>${esc(r.title)}</b><small>${portions(r.servings)} · ${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}${S.menu[r.id] ? ' · в меню' : ''}</small></div>
   <span class="q">›</span>
-</div>`).join('');
+</div>`).join('')).join('');
   },
 
   menu() {
     if (!S.recipes.length) return `<div class="empty"><b>Не из чего выбирать</b>Сначала сохраните несколько рецептов.</div><button class="btn primary wide" data-go="search">Искать рецепты</button>`;
     const sel = Object.keys(S.menu).length;
+    const groups = byDish();
+    const total = groups.reduce((t, [c]) => t + (S.plan[c] || 0), 0);
     return `
 <div class="card">
-  <div class="suggest">
-    <span>Сколько блюд:</span>
-    <div class="step"><button data-act="sn" data-d="-1" aria-label="Меньше">−</button><span>${suggestN}</span><button data-act="sn" data-d="1" aria-label="Больше">+</button></div>
-    <button class="btn" data-act="suggest">Предложить</button>
-  </div>
-  <p class="hint" style="margin:0">Сначала предлагаются блюда, которые вы давно не готовили.</p>
+  <h3>Предложить меню</h3>
+  <p class="hint" style="margin-top:0">Сколько блюд каждой категории нужно? В каждой сначала предлагаются те, что вы давно не готовили.</p>
+  ${groups.map(([c, list]) => {
+    const n = Math.min(S.plan[c] || 0, list.length);
+    return `<div class="plan"><span>${esc(c)} <small>из ${list.length}</small></span>
+    <div class="step"><button data-act="plan" data-cat="${esc(c)}" data-d="-1" aria-label="Меньше: ${esc(c)}" ${n ? '' : 'disabled'}>−</button><span>${n}</span><button data-act="plan" data-cat="${esc(c)}" data-d="1" aria-label="Больше: ${esc(c)}" ${n < list.length ? '' : 'disabled'}>+</button></div></div>`;
+  }).join('')}
+  <div class="row"><button class="btn primary" data-act="suggest" ${total ? '' : 'disabled'}>${total ? `Предложить ${total} ${plural(total, 'блюдо', 'блюда', 'блюд')}` : 'Выберите количество'}</button></div>
 </div>
-${S.recipes.map(r => {
+${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   const on = r.id in S.menu;
   return `
 <div class="item ${on ? 'on' : ''}" data-act="pick" data-id="${r.id}" role="checkbox" aria-checked="${on}" tabindex="0">
@@ -401,7 +432,7 @@ ${S.recipes.map(r => {
   <div class="t"><b>${esc(r.title)}</b><small>${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}</small></div>
   ${on ? `<div class="step"><button data-act="serv" data-id="${r.id}" data-d="-1" aria-label="Меньше порций">−</button><span>${portions(S.menu[r.id])}</span><button data-act="serv" data-id="${r.id}" data-d="1" aria-label="Больше порций">+</button></div>` : ''}
 </div>`;
-}).join('')}
+}).join('')).join('')}
 <div class="sticky row">
   <button class="btn primary" style="flex:1" data-act="build" ${sel ? '' : 'disabled'}>В список покупок${sel ? ` (${sel})` : ''}</button>
   ${sel ? `<button class="btn" data-act="clearmenu">Сбросить</button>` : ''}
@@ -477,6 +508,8 @@ function openRecipe(id) {
   d.innerHTML = `<div class="dlg">
   <h3>${esc(r.title)}</h3>
   ${metaLine(r)}
+  <label class="f" for="dish">Категория</label>
+  <select id="dish" data-id="${r.id}">${DISHES.map(c => `<option${c === r.dish ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
   <h4>Ингредиенты</h4>${ingList(r.ingredients)}
   ${r.steps.length ? `<h4>Как готовить</h4><ol>${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
   <div class="row">
@@ -534,8 +567,12 @@ const ACTS = {
     S.menu[id] = Math.min(50, Math.max(1, (S.menu[id] || 1) + Number(el.dataset.d)));
     save(); render();
   },
-  sn(_, el) { suggestN = Math.min(Math.max(1, suggestN + Number(el.dataset.d)), Math.max(1, S.recipes.length)); render(); },
-  suggest() { suggest(suggestN); save(); render(); },
+  plan(_, el) {
+    const c = el.dataset.cat, max = S.recipes.filter(r => r.dish === c).length;
+    S.plan[c] = Math.min(max, Math.max(0, Math.min(S.plan[c] || 0, max) + Number(el.dataset.d)));
+    save(); render();
+  },
+  suggest() { suggest(); save(); render(); toast('Меню предложено. Можно поменять галочками'); },
   clearmenu() { S.menu = {}; save(); render(); },
   build() {
     if (S.list && S.list.items.some(i => i.done) && !confirm('Заменить текущий список покупок новым?')) return;
@@ -599,6 +636,11 @@ document.addEventListener('submit', e => {
     S.results = res;
     S.resultsInfo = { web, model };
   });
+});
+document.addEventListener('change', e => {
+  if (e.target.id !== 'dish') return;
+  const r = S.recipes.find(x => x.id === e.target.dataset.id);
+  if (r && DISHES.includes(e.target.value)) { r.dish = e.target.value; save(); openRecipe(r.id); render(); }
 });
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });
 
