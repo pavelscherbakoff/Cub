@@ -22,7 +22,8 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 8;
+const DATA_VERSION = 2; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
+const VERSION = 9;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -61,21 +62,23 @@ const blank = () => ({
   settings: { key: '', model: '' },
 });
 function load() {
+  const raw = localStorage.getItem(LS_KEY);
   try {
-    const s = JSON.parse(localStorage.getItem(LS_KEY));
+    const s = JSON.parse(raw);
     if (s && Array.isArray(s.recipes)) {
       const b = blank();
+      // неизвестные поля (например, от более новой версии) сохраняются как есть
       return { ...b, ...s, settings: { ...b.settings, ...(s.settings || {}) } };
     }
-  } catch (e) { /* пусто или повреждено */ }
-  return blank();
+  } catch (e) { /* повреждено */ }
+  // данные есть, но прочитать не удалось — сохраняем копию, прежде чем начать с нуля
+  if (raw) try { localStorage.setItem(LS_KEY + '.unreadable', raw); } catch (e) { /* нет места */ }
+  return { ...blank(), dataVersion: DATA_VERSION };
 }
 let S = load();
-for (const r of S.recipes) if (!DISHES.includes(r.dish)) r.dish = guessDish(r.title);
-if (!S.plan) S.plan = {};
-if (!S.pantry) S.pantry = [];
-if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(S.settings.model)) S.settings.model = ''; // старые значения → авто
+let readOnly = false; // данные от более новой версии: не перезаписываем их старым кодом
 function save() {
+  if (readOnly) return;
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch (e) { toast('Не удалось сохранить: ' + e.message); }
 }
@@ -370,11 +373,37 @@ function seedStaples() {
   ];
   return { cats, items };
 }
+// ---------- Версия данных и миграции ----------
+// Правила — в CLAUDE.md. Коротко: структуру данных меняем только так, чтобы старые данные
+// продолжали работать; если старое надо переделать — добавляем шаг в MIGRATIONS (никогда не
+// правим и не удаляем уже выпущенные шаги) и увеличиваем DATA_VERSION.
+const MIGRATIONS = {
+  // 1 → 2: данные версий приложения 1–7 (до появления номера версии данных)
+  2(d) {
+    for (const r of d.recipes) if (!DISHES.includes(r.dish)) r.dish = guessDish(r.title);
+    if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(d.settings.model)) d.settings.model = ''; // старые значения → авто
+  },
+};
+function migrate() {
+  const from = Number(S.dataVersion) || 1;
+  if (from > DATA_VERSION) { // открыта старая копия приложения (например, из кэша) поверх новых данных
+    readOnly = true;
+    setTimeout(() => toast('Данные сохранены более новой версией. Обновите приложение — изменения сейчас не сохраняются.'), 500);
+  } else if (from < DATA_VERSION) {
+    try { localStorage.setItem(LS_KEY + '.backup.' + from, localStorage.getItem(LS_KEY) || ''); } catch (e) { /* нет места — не страшно */ }
+    for (let v = from + 1; v <= DATA_VERSION; v++) if (MIGRATIONS[v]) MIGRATIONS[v](S);
+    S.dataVersion = DATA_VERSION;
+  }
+  ensureState();
+  if (from !== DATA_VERSION && !readOnly) save();
+}
+// Поля, которых могло не быть в старых данных: заполняем значениями по умолчанию (и после «Удалить всё»)
 function ensureState() {
   if (!S.plan) S.plan = {};
   if (!S.pantry) S.pantry = [];
   if (!S.staples) S.staples = seedStaples();
   if (!S.picks) S.picks = {};
+  if (!S.dataVersion) S.dataVersion = DATA_VERSION;
 }
 const stCat = id => S.staples.cats.find(c => c.id === id) || { id: '', name: 'Другое', kind: 'food', count: true, dept: '' };
 const homeCatNames = () => S.staples.cats.filter(c => c.kind === 'home').map(c => c.name);
@@ -1107,7 +1136,7 @@ document.addEventListener('change', e => {
 });
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });
 
-ensureState();
+migrate();
 render();
 
 // Рецепт, присланный через «Поделиться» (Android): ссылка или текст
