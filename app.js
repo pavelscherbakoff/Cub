@@ -22,7 +22,7 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const VERSION = 5;
+const VERSION = 6;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -73,6 +73,7 @@ function load() {
 let S = load();
 for (const r of S.recipes) if (!DISHES.includes(r.dish)) r.dish = guessDish(r.title);
 if (!S.plan) S.plan = {};
+if (!S.pantry) S.pantry = [];
 if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(S.settings.model)) S.settings.model = ''; // старые значения → авто
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
@@ -112,6 +113,7 @@ function normUnit(qty, unit) {
   return [q, k];
 }
 function fmtQty(q, u) {
+  if (u === '') return '';
   if (u === 'по вкусу' || !q) return 'по вкусу';
   if (u === 'г' && q >= 1000) return nf(q / 1000, 2) + ' кг';
   if (u === 'мл' && q >= 1000) return nf(q / 1000, 2) + ' л';
@@ -281,6 +283,29 @@ ${text}
 `);
 }
 
+// Рецепт по ссылке: Gemini открывает страницу (url_context), а если не может — ищет её через Google
+const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
+const NO_RECIPE = 'РЕЦЕПТА НЕТ';
+async function importUrl(url) {
+  const ask = how => `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
+  const attempt = async (how, tool) => {
+    try {
+      const t = await gemini({ ...user(ask(how)), tools: [tool] }, 'search');
+      return t.includes(NO_RECIPE) ? '' : t;
+    } catch (e) {
+      if (!(e instanceof GemErr) || e.fatal) throw e;
+      return '';
+    }
+  };
+  const text = await attempt('Открой страницу', { url_context: {} }) || await attempt('Найди через поиск Google страницу', { google_search: {} });
+  if (!text) throw new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».');
+  const res = await structure(text + '\nСсылка на рецепт: ' + url);
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { /* не ссылка */ }
+  for (const r of res) { if (!r.url) r.url = safeUrl(url); if (!r.source) r.source = host; }
+  return res;
+}
+
 // Возвращает { res, web, model }: web=false — поиск Google был недоступен, рецепты от Gemini без поиска
 async function findRecipes(q) {
   let text = '';
@@ -318,17 +343,107 @@ function buildList() {
     for (const i of r.ingredients) entries.push({ name: i.name, qty: i.qty * f, unit: i.unit, cat: i.cat, from: r.title });
   }
   // разные записи одного продукта («яйца» / «яйцо куриное», «лук 1 шт» / «лук 150 г») сводятся в одну строку
-  const items = CubIng.merge(entries).map(e => ({ ...e, id: uid(), done: false }));
+  const items = CubIng.merge(entries).map(e => ({ ...e, id: uid(), done: false, haveAll: inPantry(e.name) }));
+  // добавленное вручную остаётся: отдельные продукты — строками, добавки к продуктам из рецептов — к тем же продуктам
+  if (S.list) for (const old of S.list.items) {
+    if (old.done) continue;
+    if (old.manual) { items.push(old); continue; }
+    if (!old.extra) continue;
+    const key = CubIng.canon(old.name).key;
+    const same = items.find(i => i.unit === old.unit && CubIng.canon(i.name).key === key);
+    if (same) { same.qty += old.extra; same.extra = old.extra; }
+    else items.push({ id: uid(), name: old.name, qty: old.extra, unit: old.unit, cat: old.cat, from: [], manual: true, done: false });
+  }
   items.sort((a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || a.name.localeCompare(b.name, 'ru'));
   S.list = { created: now, dishes, items };
 }
+// Сколько осталось купить с учётом того, что есть дома
+const needOf = i => i.haveAll ? 0 : !i.qty ? 1 : Math.max(0, i.qty - (i.have || 0));
+const inPantry = name => (S.pantry || []).some(p => p.key === CubIng.canon(name).key);
+
+// Отдел магазина для продукта, добавленного вручную
+const CAT_GUESS = [
+  ['Молочное и яйца', /молок|кефир|сыр|творог|сметан|йогурт|сливк|масло сливоч|ряженк|яйц/],
+  ['Хлеб и выпечка', /хлеб|батон|булк|лаваш|багет|пирож|печень|торт/],
+  ['Мясо и рыба', /мяс|кур|говяд|свин|фарш|рыб|колбас|сосиск|ветчин|филе|индейк|лосос|кревет/],
+  ['Замороженное', /заморож|пельмен|мороженое|вареник/],
+  ['Консервы', /консерв|горошек|кукуруз|тушенк|шпрот|оливк|маслин/],
+  ['Специи и соусы', /соль|перец мол|специ|соус|кетчуп|майонез|горчиц|уксус|приправ/],
+  ['Напитки', /вода|сок|напит|пиво|вино|газиров|лимонад|чай|кофе/],
+  ['Овощи и фрукты', /картоф|лук|морков|капуст|помид|томат|огур|яблок|банан|лимон|зелень|укроп|петруш|чеснок|перец|фрукт|овощ|свекл|кабач|груш|апельсин|мандарин|ягод|салат|авокадо|гриб|шампиньон/],
+  ['Бакалея', /мук|сахар|рис|гречк|макарон|спагетти|круп|масло|овсян|хлопь|мёд|мед|орех|сухофрукт|какао|дрожж|разрыхл|сода/],
+];
+function guessCat(name) {
+  const key = CubIng.canon(name).key;
+  for (const r of S.recipes) for (const i of r.ingredients) if (CubIng.canon(i.name).key === key) return i.cat;
+  const n = name.toLowerCase().replace(/ё/g, 'е');
+  return (CAT_GUESS.find(([, re]) => re.test(n)) || ['Другое'])[0];
+}
+// «молоко 1 л», «яйца 10 шт», «2 батона», «хлеб»
+function parseManual(t) {
+  t = t.trim().replace(/\s+/g, ' ');
+  let m = t.match(/^(.+?)[\s,—–-]+(\d+(?:[.,]\d+)?)\s*([a-zа-яё.]*)$/i);
+  let name, q = 0, u = '';
+  if (m) { name = m[1]; q = parseFloat(m[2].replace(',', '.')); u = m[3]; }
+  else if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*([a-zа-яё.]*)\s+(.+)$/i)) && UNIT_MAP[m[2].toLowerCase().replace(/[\s.]/g, '')]) {
+    q = parseFloat(m[1].replace(',', '.')); u = m[2]; name = m[3]; // «1,5 кг муки»
+  } else name = t; // «2 батона» — оставляем как написано
+  let qty = 0, unit = '';
+  if (q) [qty, unit] = u ? normUnit(q, u) : [q, 'шт'];
+  return { name: name.trim().toLowerCase(), qty, unit };
+}
+function addManual(text) {
+  if (!text.trim()) return;
+  const p = parseManual(text);
+  if (!p.name) return;
+  if (!S.list) S.list = { created: Date.now(), dishes: [], items: [] };
+  const key = CubIng.canon(p.name).key;
+  const same = S.list.items.find(i => !i.done && i.unit === p.unit && p.qty && CubIng.canon(i.name).key === key);
+  if (same) { same.qty += p.qty; same.extra = (same.extra || 0) + p.qty; toast(`Добавлено к «${same.name}»`); }
+  else {
+    S.list.items.push({ id: uid(), name: p.name, qty: p.qty, unit: p.unit, cat: guessCat(p.name), from: [], manual: true, done: false });
+    toast('Добавлено в список');
+  }
+  save(); render();
+  const inp = $('#an'); if (inp) inp.focus();
+}
+
+function openHave(id) {
+  const i = S.list && S.list.items.find(x => x.id === id);
+  if (!i) return;
+  const counted = i.qty > 0 && i.unit !== 'по вкусу' && i.unit !== '';
+  const [du, k] = i.unit === 'г' && i.qty >= 1000 ? ['кг', 1000] : i.unit === 'мл' && i.qty >= 1000 ? ['л', 1000] : [i.unit, 1];
+  const pantry = inPantry(i.name);
+  const d = $('#dlg');
+  d.innerHTML = `<div class="dlg">
+  <h3>${esc(i.name)}</h3>
+  ${counted ? `<p class="meta"><span>Нужно по рецептам: ${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span></p>
+  <label class="f" for="hv">Сколько есть дома, ${esc(du)}</label>
+  <input id="hv" type="text" inputmode="decimal" autocomplete="off" value="${i.have ? esc(nf(i.have / k, 3)) : ''}" placeholder="0">
+  <p class="hint">Это количество вычтется из списка.</p>` : ''}
+  <div class="row">
+    ${counted ? `<button class="btn primary" data-act="sethave" data-id="${i.id}" data-k="${k}">Сохранить</button>` : ''}
+    <button class="btn${counted ? '' : ' primary'}" data-act="haveall" data-id="${i.id}">${i.haveAll ? 'Нужно купить' : 'Есть дома — не покупать'}</button>
+  </div>
+  <div class="item ${pantry ? 'on' : ''}" data-act="pantry" data-id="${i.id}" role="checkbox" aria-checked="${pantry}" tabindex="0" style="margin-top:14px">
+    <span class="chk"></span><div class="t"><b>Всегда есть дома</b><small>Например соль, специи, масло. В следующих списках не нужно будет отмечать.</small></div>
+  </div>
+  <div class="row">
+    ${i.manual ? `<button class="btn danger" data-act="delitem" data-id="${i.id}">Удалить из списка</button>` : ''}
+    <button class="btn" data-act="close">Закрыть</button>
+  </div></div>`;
+  if (!d.open) d.showModal();
+}
+
 function listText() {
   if (!S.list) return '';
-  const lines = ['Список покупок', 'Блюда: ' + S.list.dishes.map(d => `${d.title} (${d.servings})`).join(', '), ''];
+  const lines = ['Список покупок', S.list.dishes.length ? 'Блюда: ' + S.list.dishes.map(d => `${d.title} (${d.servings})`).join(', ') : '', ''];
   let cat = '';
-  for (const i of S.list.items) {
+  const sorted = CATS.flatMap(c => S.list.items.filter(i => i.cat === c && needOf(i) > 0));
+  for (const i of sorted) {
     if (i.cat !== cat) { cat = i.cat; lines.push('', cat + ':'); }
-    lines.push(`${i.done ? '✓' : '☐'} ${i.name} — ${i.approx ? '≈ ' : ''}${fmtQty(i.qty, i.unit)}`);
+    const q = i.qty ? fmtQty(needOf(i), i.unit) : '';
+    lines.push(`${i.done ? '✓' : '☐'} ${i.name}${q ? ` — ${i.approx ? '≈ ' : ''}${q}` : ''}`);
   }
   return lines.join('\n').replace(/\n{3,}/g, '\n\n');
 }
@@ -371,13 +486,13 @@ const VIEWS = {
     const noKey = !S.settings.key;
     return `
 <form id="sf" class="search" role="search">
-  <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Борщ, паста с курицей, ужин из риса…" value="${esc(S.query)}" aria-label="Что приготовить">
+  <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Борщ, ужин из курицы… или ссылка на рецепт" value="${esc(S.query)}" aria-label="Что приготовить">
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
 ${errBox()}
-${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты'} · ${esc(S.resultsInfo.model)}</p>` : ''}
+${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста' })[S.resultsInfo.from] || (S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты')} · ${esc(S.resultsInfo.model)}</p>` : ''}
 ${S.results.map(r => `
 <article class="card">
   <h3>${esc(r.title)}</h3>
@@ -388,10 +503,11 @@ ${S.results.map(r => `
     ? `<button class="btn" disabled>✓ Сохранено</button>`
     : `<button class="btn primary" data-act="save" data-id="${r.id}">Сохранить</button>`}</div>
 </article>`).join('')}
-${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома. Gemini найдёт рецепты в интернете, а вы сохраните подходящие.</div>` : ''}
-<details class="card"><summary>Есть свой рецепт? Вставьте текст</summary>
-  <p class="hint">Скопируйте рецепт с сайта или из сообщения, Gemini разберёт ингредиенты.</p>
-  <textarea id="pt" placeholder="Текст рецепта со списком ингредиентов"></textarea>
+${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома, — Gemini найдёт рецепты в интернете. Или вставьте ссылку на понравившийся рецепт.</div>` : ''}
+<details class="card"${S.pasteOpen ? ' open' : ''}><summary>Свой рецепт: ссылка или текст</summary>
+  <p class="hint">Вставьте ссылку на страницу с рецептом — Gemini прочитает её сам. Или скопируйте текст рецепта с сайта или из сообщения.
+  На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
+  <textarea id="pt" placeholder="https://… или текст рецепта со списком ингредиентов"></textarea>
   <div class="row"><button class="btn primary" data-act="parse" ${busy ? 'disabled' : ''}>Разобрать</button></div>
 </details>`;
   },
@@ -439,26 +555,44 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
 
   list() {
     const L = S.list;
-    if (!L || !L.items.length) return `<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню» и нажмите «В список покупок».</div><button class="btn primary wide" data-go="menu">Выбрать блюда</button>`;
-    const done = L.items.filter(i => i.done).length;
+    const addForm = `<form id="af" class="search" autocomplete="off">
+  <input id="an" type="text" enterkeyhint="done" placeholder="Добавить: хлеб, молоко 1 л, яйца 10" aria-label="Добавить продукт">
+  <button class="btn">Добавить</button>
+</form>`;
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню» и нажмите «В список покупок» или добавьте продукты вручную.</div><button class="btn primary wide" data-go="menu">Выбрать блюда</button>`;
+    const buy = L.items.filter(i => needOf(i) > 0), home = L.items.filter(i => needOf(i) <= 0);
+    const done = buy.filter(i => i.done).length;
+    const homeIcon = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 2 11.5l1.3 1.5L5 11.6V20h5v-5h4v5h5v-8.4l1.7 1.4 1.3-1.5zm5 15h-1v-5H8v5H7v-8.1l5-4.3 5 4.3z"/></svg>';
     let cat = '', html = '';
-    const ordered = CATS.flatMap(c => [...L.items.filter(i => i.cat === c && !i.done), ...L.items.filter(i => i.cat === c && i.done)]);
+    const ordered = CATS.flatMap(c => [...buy.filter(i => i.cat === c && !i.done), ...buy.filter(i => i.cat === c && i.done)]);
     for (const i of ordered) {
       if (i.cat !== cat) { cat = i.cat; html += `<h2 class="cat">${esc(cat)}</h2>`; }
+      const notes = [
+        i.manual ? 'добавлено вручную' : esc(i.from.join(', ')),
+        i.spelled && i.spelled.length ? `в рецептах: ${esc(i.spelled.join(', '))}` : '',
+        i.extra ? `+${esc(fmtQty(i.extra, i.unit))} вручную` : '',
+        i.have ? `нужно ${esc(fmtQty(i.qty, i.unit))}, дома ${esc(fmtQty(i.have, i.unit))}` : '',
+      ].filter(Boolean).join(' · ');
       html += `
 <div class="buy ${i.done ? 'on' : ''}" data-act="tick" data-id="${i.id}" role="checkbox" aria-checked="${i.done}" tabindex="0">
   <span class="chk"></span>
-  <div class="t">${esc(i.name)}<small>${esc(i.from.join(', '))}${i.spelled && i.spelled.length ? ` · в рецептах: ${esc(i.spelled.join(', '))}` : ''}</small></div>
-  <span class="q">${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span>
+  <div class="t">${esc(i.name)}${notes ? `<small>${notes}</small>` : ''}</div>
+  <span class="q">${i.qty ? (i.approx ? '≈ ' : '') + esc(fmtQty(needOf(i), i.unit)) : ''}</span>
+  <button class="home-btn" data-act="have" data-id="${i.id}" aria-label="Есть дома: ${esc(i.name)}">${homeIcon}</button>
 </div>`;
     }
     return `
+${addForm}
 <div class="card">
-  <div class="meta"><span>Для: ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>
-  <div class="progress"><i style="width:${Math.round(done / L.items.length * 100)}%"></i></div>
-  <div class="meta"><span>Куплено ${done} из ${L.items.length}</span></div>
+  ${L.dishes.length ? `<div class="meta"><span>Для: ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>` : ''}
+  <div class="progress"><i style="width:${buy.length ? Math.round(done / buy.length * 100) : 100}%"></i></div>
+  <div class="meta"><span>Куплено ${done} из ${buy.length}</span>${home.length ? `<span>есть дома: ${home.length}</span>` : ''}</div>
+  <p class="hint" style="margin-bottom:0">Значок домика — отметить, что продукт или его часть уже есть дома.</p>
 </div>
-${html}
+${html || '<div class="empty"><b>Всё есть дома</b>Покупать ничего не нужно.</div>'}
+${home.length ? `<details class="card"><summary>Есть дома, не покупать (${home.length})</summary>
+  ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(i.name)}<small>${inPantry(i.name) ? 'всегда есть дома' : 'отмечено для этого списка'}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
+</details>` : ''}
 <div class="row" style="margin-top:16px">
   <button class="btn" data-act="copy">Скопировать список</button>
   ${done ? `<button class="btn" data-act="untick">Снять отметки</button>` : ''}
@@ -482,6 +616,9 @@ ${html}
 </div>
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
 ${errBox()}
+<label class="f">Всегда есть дома</label>
+${(S.pantry || []).length ? `<p class="hint">Эти продукты не попадают в список покупок. Нажмите, чтобы убрать.</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(p.name)} ✕</button>`).join('')}</div>`
+  : '<p class="hint">Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».</p>'}
 <label class="f">Данные</label>
 <p class="hint">Рецептов: ${S.recipes.length}. Всё хранится в памяти этого телефона.</p>
 <button class="btn danger" data-act="wipe">Удалить все данные</button>
@@ -532,13 +669,8 @@ const ACTS = {
   },
   parse() {
     const t = $('#pt').value.trim();
-    if (!t) return toast('Вставьте текст рецепта');
-    run('Разбираю рецепт…', async () => {
-      const res = await structure(t);
-      if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
-      S.results = res;
-      S.resultsInfo = { web: true, model: lastModel, pasted: true };
-    });
+    if (!t) return toast('Вставьте ссылку или текст рецепта');
+    parseInput(t);
   },
   open: openRecipe,
   close() { $('#dlg').close(); },
@@ -579,6 +711,46 @@ const ACTS = {
   tick(id) {
     const i = S.list && S.list.items.find(x => x.id === id);
     if (i) { i.done = !i.done; save(); render(); }
+  },
+  have: openHave,
+  sethave(id, el) {
+    const i = S.list.items.find(x => x.id === id);
+    const v = parseFloat(String($('#hv').value).replace(',', '.').replace(/\s/g, ''));
+    i.have = v > 0 ? v * Number(el.dataset.k || 1) : 0;
+    i.haveAll = i.have >= i.qty;
+    save(); $('#dlg').close(); render();
+    toast(i.haveAll ? 'Есть дома — убрано из покупок' : i.have ? 'Учтено, что часть есть дома' : 'Сохранено');
+  },
+  haveall(id) {
+    const i = S.list.items.find(x => x.id === id);
+    i.haveAll = !i.haveAll;
+    if (!i.haveAll) { i.have = 0; if (inPantry(i.name)) ACTS.pantry(id, null, true); }
+    save(); $('#dlg').close(); render();
+    toast(i.haveAll ? 'Есть дома — убрано из покупок' : 'Вернули в список покупок');
+  },
+  pantry(id, _, quiet) {
+    const i = S.list.items.find(x => x.id === id);
+    const c = CubIng.canon(i.name);
+    S.pantry = S.pantry || [];
+    if (inPantry(i.name)) {
+      S.pantry = S.pantry.filter(p => p.key !== c.key);
+      for (const x of S.list.items) if (CubIng.canon(x.name).key === c.key) { x.haveAll = false; x.have = 0; }
+    } else {
+      S.pantry.push({ key: c.key, name: c.name });
+      for (const x of S.list.items) if (CubIng.canon(x.name).key === c.key) x.haveAll = true;
+    }
+    save(); render();
+    if (!quiet) openHave(id);
+  },
+  unpantry(_, el) {
+    const key = el.dataset.key;
+    S.pantry = (S.pantry || []).filter(p => p.key !== key);
+    if (S.list) for (const x of S.list.items) if (CubIng.canon(x.name).key === key) x.haveAll = false;
+    save(); render(); toast('Убрано из «всегда есть дома»');
+  },
+  delitem(id) {
+    S.list.items = S.list.items.filter(x => x.id !== id);
+    save(); $('#dlg').close(); render(); toast('Удалено из списка');
   },
   untick() { S.list.items.forEach(i => { i.done = false; }); save(); render(); },
   async copy() {
@@ -621,13 +793,34 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button],[role=checkbox]')) { e.preventDefault(); e.target.click(); }
 });
+// Ссылка → читаем страницу; иначе разбираем как текст рецепта
+function parseInput(t) {
+  const m = t.match(URL_RE);
+  const onlyUrl = m && t.replace(m[0], '').trim().length < 40;
+  if (onlyUrl) {
+    return run('Читаю рецепт по ссылке… Обычно это 10–30 секунд.', async () => {
+      S.results = await importUrl(m[0]);
+      if (!S.results.length) throw new Error('На странице не нашлось рецепта с ингредиентами.');
+      S.resultsInfo = { model: lastModel, from: 'url' };
+    });
+  }
+  return run('Разбираю рецепт…', async () => {
+    const res = await structure(t);
+    if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
+    S.results = res;
+    S.resultsInfo = { model: lastModel, from: 'text' };
+  });
+}
+
 document.addEventListener('submit', e => {
+  if (e.target.id === 'af') { e.preventDefault(); return addManual($('#an').value); }
   if (e.target.id !== 'sf') return;
   e.preventDefault();
   const q = $('#q').value.trim();
   if (!q) return;
   S.query = q;
   $('#q').blur();
+  if (URL_RE.test(q)) return parseInput(q);
   run('Ищу рецепты в интернете… Обычно это 10–30 секунд.', async () => {
     const { res, web, model } = await findRecipes(q);
     if (!res.length) throw new Error('Ничего не нашлось. Попробуйте сформулировать иначе.');
@@ -644,6 +837,21 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.c
 
 render();
 
+// Рецепт, присланный через «Поделиться» (Android): ссылка или текст
+{
+  const p = new URLSearchParams(location.search);
+  const shared = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ').trim();
+  if (shared) {
+    history.replaceState(null, '', location.pathname);
+    S.view = 'search';
+    const m = shared.match(URL_RE);
+    if (m) S.query = m[0];
+    render();
+    if (S.settings.key) parseInput(m ? m[0] : shared);
+    else { err = 'Чтобы разобрать присланный рецепт, добавьте ключ Gemini в настройках.'; render(); }
+  }
+}
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
@@ -656,5 +864,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // для тестов
-window.__cub = { buildList, fmtQty, normUnit, cleanRecipe, get state() { return S; } };
+window.__cub = { buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
 }
