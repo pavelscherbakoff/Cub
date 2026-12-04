@@ -81,7 +81,7 @@ test('список моделей берётся из API; служебные м
   assert.ok(!r.calls.some(c => /tts|pro/.test(c)), r.calls.join(', '));
 });
 
-test('ссылки на сайты: настоящие страницы из найденных Google, иначе — поиск в Google', async () => {
+test('ссылки на сайты: страницы из найденных Google по сайту; без страницы — без кнопки', async () => {
   const R = uri => [{ title: 'Борщ классический', dish: 'Супы', servings: 6, source: 'eda.ru', url: uri, steps: [], ingredients: [ing('свекла', 2, 'шт', 'Овощи и фрукты')] },
     { title: 'Борщ с фасолью', dish: 'Супы', servings: 4, source: 'Povarenok.ru', url: '', steps: [], ingredients: [ing('фасоль', 200, 'г', 'Бакалея')] },
     { title: 'Борщ постный', dish: 'Супы', servings: 4, source: 'какой-то блог', url: 'https://fake.example/borsch', steps: [], ingredients: [ing('капуста', 300, 'г', 'Овощи и фрукты')] }];
@@ -100,9 +100,8 @@ test('ссылки на сайты: настоящие страницы из н�
     'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AAA',
     'https://vertexaisearch.cloud.google.com/grounding-api-redirect/BBB', '']);
   const links = await p.$$eval('article.card a.btn', x => x.map(a => [a.textContent.trim(), a.href, a.target]));
-  assert.deepEqual(links.map(l => l[0]), ['eda.ru ↗', 'povarenok.ru ↗', 'Найти в Google ↗']);
+  assert.deepEqual(links.map(l => l[0]), ['eda.ru ↗', 'povarenok.ru ↗'], 'у рецепта без страницы кнопки нет — никакого поиска в Google');
   assert.ok(links.every(l => l[2] === '_blank'), 'открывается в браузере, приложение остаётся');
-  assert.match(decodeURIComponent(links[2][1]), /google\.com\/search\?q=Борщ постный/);
   // сохранённый рецепт хранит ссылку
   await p.locator('[data-act=save]').first().click();
   assert.match((await state(p)).recipes[0].url, /AAA$/);
@@ -110,14 +109,55 @@ test('ссылки на сайты: настоящие страницы из н�
   await p.close();
 });
 
-test('поиск Google недоступен — у предложенных Gemini рецептов ссылка «Найти в Google»', async () => {
+test('поиск Google недоступен — у предложенных Gemini рецептов нет выдуманных ссылок', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json'
     ? ok(JSON.stringify([{ title: 'Окрошка', dish: 'Супы', servings: 4, source: 'Gemini', url: 'https://made.up/okroshka', steps: [], ingredients: [ing('квас', 1000, 'мл', 'Напитки')] }]))
     : fail(429, 'quota') });
   await p.fill('#q', 'окрошка'); await p.click('#sf button'); await idle(p);
   const links = await p.$$eval('article.card a.btn', x => x.map(a => a.textContent.trim()));
-  assert.deepEqual(links, ['Найти в Google ↗'], 'выдуманный адрес не показывается');
+  assert.deepEqual(links, [], 'выдуманный адрес не показывается');
   assert.equal((await state(p)).results[0].url, '');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('у каждого найденного рецепта — ссылка на его страницу (по тому, на какую страницу опирается его текст)', async () => {
+  const TEXT = '### Борщ классический\nСайт: eda.ru, https://eda.ru/recepty/supy/borsch-12345\nИнгредиенты: свекла 2 шт.\n' +
+    '### Борщ с фасолью\nИнгредиенты: фасоль 200 г, свекла 1 шт.\n' +
+    '### Зелёный борщ\nИнгредиенты: щавель 200 г.\n' +
+    '### Борщ из головы\nИнгредиенты: капуста 300 г.\n';
+  const seg = t => ({ text: t });
+  const META = {
+    groundingChunks: [
+      { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/EDA', title: 'eda.ru' } },
+      { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/POV1', title: 'povarenok.ru' } },
+      { web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/POV2', title: 'povarenok.ru' } }],
+    groundingSupports: [
+      { segment: seg('Ингредиенты: свекла 2 шт.'), groundingChunkIndices: [0] },
+      { segment: seg('Ингредиенты: фасоль 200 г, свекла 1 шт.'), groundingChunkIndices: [1] },
+      // сайт тот же, но страница другая — и указана по смещению в байтах, без текста
+      { segment: { startIndex: Buffer.byteLength(TEXT.slice(0, TEXT.indexOf('Ингредиенты: щавель'))), endIndex: 0 }, groundingChunkIndices: [2] }],
+  };
+  let prompt = '';
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt: t }) => {
+    if (kind !== 'json') return [200, { candidates: [{ content: { parts: [{ text: TEXT }] }, groundingMetadata: META }] }];
+    prompt = t;
+    // Gemini переносит метки ИСТОЧНИК в url
+    const tag = title => (t.match(new RegExp(`### ${title}\\nИСТОЧНИК: (https://source/\\d+)`)) || [])[1] || '';
+    return ok(JSON.stringify(['Борщ классический', 'Борщ с фасолью', 'Зелёный борщ', 'Борщ из головы'].map(title =>
+      ({ title, dish: 'Супы', servings: 4, source: '', url: tag(title), steps: [], ingredients: [ing('свекла', 1, 'шт', 'Овощи и фрукты')] }))));
+  } });
+  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  assert.match(prompt, /### Борщ классический\nИСТОЧНИК: https:\/\/source\/0/);
+  assert.doesNotMatch(prompt, /### Борщ из головы\nИСТОЧНИК/, 'у рецепта без подтверждённой страницы метки нет');
+  const res = (await state(p)).results;
+  assert.deepEqual(res.map(r => r.url), [
+    'https://eda.ru/recepty/supy/borsch-12345', // прямой адрес из текста, сайт совпадает со страницей
+    'https://vertexaisearch.cloud.google.com/grounding-api-redirect/POV1',
+    'https://vertexaisearch.cloud.google.com/grounding-api-redirect/POV2', // тот же сайт, но своя страница
+    '']);
+  assert.deepEqual(res.map(r => r.source), ['eda.ru', 'povarenok.ru', 'povarenok.ru', '']);
+  assert.deepEqual(await p.$$eval('article.card a.btn', x => x.map(a => a.textContent.trim())), ['eda.ru ↗', 'povarenok.ru ↗', 'povarenok.ru ↗']);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

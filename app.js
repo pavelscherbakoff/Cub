@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 18;
+const VERSION = 19;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -327,7 +327,8 @@ async function findRecipes(q) {
   try {
     text = await gemini({
       ...user(`Найди в интернете 3–4 хороших рецепта по запросу: «${q}».
-Для каждого рецепта напиши: название; сайт-источник и прямую ссылку на страницу рецепта; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; короткие шаги приготовления.
+Каждый рецепт бери с одной конкретной страницы сайта с рецептами и начинай его с отдельной строки «### Название».
+Для каждого рецепта напиши: сайт-источник и прямую ссылку на эту страницу; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; короткие шаги приготовления.
 Пиши по-русски. Бери рецепты с реальных сайтов, ничего не придумывай.`),
       tools: [{ google_search: {} }],
     }, 'search');
@@ -335,8 +336,17 @@ async function findRecipes(q) {
     if (!(e instanceof GemErr) || e.fatal) throw e;
   }
   if (text) {
-    const model = lastModel, sources = groundedSources(lastMeta);
-    const res = await structure(text + (sources.length ? `\n\nСайты, на которых найдены рецепты: ${sources.map(s => s.domain).join(', ')}. В source пиши домен сайта из этого списка.` : ''));
+    const model = lastModel, meta = lastMeta, sources = groundedSources(meta);
+    const blocks = recipeBlocks(text, meta);
+    // каждому рецепту — метка его страницы (https://source/0, /1…): Gemini переносит её в url, а мы подставляем настоящий адрес
+    const marked = blocks.length ? blocks.map((b, i) => b.page ? b.text.replace(/^(###[^\n]*)/, `$1\nИСТОЧНИК: https://source/${i}`) : b.text).join('\n') : text;
+    const res = await structure(marked + (sources.length ? `\n\nСайты, на которых найдены рецепты: ${sources.map(s => s.domain).join(', ')}. В source пиши домен сайта из этого списка.` : '')
+      + (blocks.some(b => b.page) ? '\nЕсли у рецепта есть строка «ИСТОЧНИК: https://source/…», в url напиши этот адрес как есть (например https://source/1).' : ''));
+    for (const r of res) {
+      const m = /^https:\/\/source\/(\d+)\/?$/.exec(String(r.url).trim()), b = m && blocks[+m[1]];
+      r.url = b && b.page ? b.page.uri : /^https:\/\/source\//.test(String(r.url)) ? '' : r.url;
+      if (b && b.page && !domainOf(r.source)) r.source = b.page.domain;
+    }
     return { res: linkSources(res, sources), web: true, model };
   }
   const res = await toJson(`Поиск в интернете сейчас недоступен. Предложи 3 проверенных, популярных рецепта по запросу: «${q}» из своих знаний — классические, с реальными пропорциями. Пиши по-русски.
@@ -358,6 +368,31 @@ function groundedSources(meta) {
     .map(w => ({ uri: w.uri, domain: domainOf(w.title) || hostOf(w.uri) }))
     .filter(s => s.domain && !s.domain.endsWith('vertexaisearch.cloud.google.com') && !seen.has(s.uri) && seen.add(s.uri));
 }
+// Текст поиска делим на рецепты (по «### »). Для каждого рецепта находим страницу, на которую опирается
+// больше всего его текста (groundingSupports), а если Gemini написал прямой адрес на том же сайте — берём его.
+function recipeBlocks(text, meta) {
+  const starts = [...text.matchAll(/^###[^\n]*/gm)].map(m => m.index);
+  if (!starts.length) return [];
+  const chunks = ((meta && meta.groundingChunks) || []).map(c => c.web && safeUrl(c.web.uri) ? { uri: c.web.uri, domain: domainOf(c.web.title) || hostOf(c.web.uri) } : null);
+  // позиции подтверждённых кусков текста: по самому тексту, а если его нет — по смещению в байтах UTF-8
+  const bytes = new TextEncoder().encode(text), dec = new TextDecoder();
+  const posOf = seg => {
+    if (seg.text) { const i = text.indexOf(seg.text); if (i >= 0) return i; }
+    return Number.isFinite(seg.startIndex) ? dec.decode(bytes.slice(0, seg.startIndex)).length : -1;
+  };
+  const supports = ((meta && meta.groundingSupports) || []).map(s => ({ at: posOf(s.segment || {}), len: ((s.segment || {}).text || '').length || 1, idx: s.groundingChunkIndices || [] }));
+  return starts.map((start, n) => {
+    const end = n + 1 < starts.length ? starts[n + 1] : text.length;
+    const part = text.slice(start, end), score = new Map();
+    for (const s of supports) if (s.at >= start && s.at < end) for (const k of s.idx) if (chunks[k]) score.set(k, (score.get(k) || 0) + s.len);
+    const best = [...score].sort((a, b) => b[1] - a[1])[0];
+    let page = best ? chunks[best[0]] : null;
+    const direct = (part.match(/https?:\/\/[^\s<>"«»)\]]+/g) || []).map(u => u.replace(/[.,;:]+$/, ''))
+      .find(u => !hostOf(u).endsWith('google.com') && page && sameSite(hostOf(u), page.domain));
+    if (direct) page = { uri: direct, domain: page.domain };
+    return { text: part, page };
+  });
+}
 const sameSite = (a, b) => a && b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a));
 function linkSources(recipes, sources) {
   const used = new Set();
@@ -366,19 +401,17 @@ function linkSources(recipes, sources) {
     const src = sources.find(s => !used.has(s.uri) && sameSite(s.domain, site)) || sources.find(s => sameSite(s.domain, site));
     if (src) used.add(src.uri);
     // адрес от Gemini оставляем, только если этот сайт действительно нашёл Google
-    if (!(r.url && sources.some(s => sameSite(s.domain, hostOf(r.url))))) r.url = src ? src.uri : '';
+    const known = r.url && sources.some(s => s.uri === r.url || sameSite(s.domain, hostOf(r.url)));
+    if (!known) r.url = src ? src.uri : '';
     if (src && !r.source) r.source = src.domain;
   }
   return recipes;
 }
-// Если прямой ссылки нет — поиск рецепта в Google по названию и сайту
-const googleUrl = r => 'https://www.google.com/search?q=' + encodeURIComponent(`${r.title} ${domainOf(r.source) || 'рецепт'}`);
 function siteLink(r) {
   const u = safeUrl(r.url);
-  const name = domainOf(r.source) || hostOf(u) || r.source;
-  return u
-    ? `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(name || "Открыть сайт")} ↗</a>`
-    : `<a class="btn" href="${esc(googleUrl(r))}" target="_blank" rel="noopener">Найти в Google ↗</a>`;
+  if (!u) return '';
+  const name = domainOf(r.source) || hostOf(u);
+  return `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(name && !name.endsWith('google.com') ? name : 'Рецепт на сайте')} ↗</a>`;
 }
 
 // ---------- Без рецептов: еда на каждый день, бытовая химия, мелочи для дома ----------
