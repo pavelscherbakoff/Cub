@@ -26,9 +26,9 @@ async function close() { if (browser) await browser.close(); browser = null; }
  * gemini({ model, kind, prompt, body }) → [status, payload]; kind: 'json' | 'google_search' | 'url_context';
  * models — список моделей, который отдаёт GET models (или [status, payload]).
  */
-async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP } = {}) {
+async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP, touch = false } = {}) {
   const b = await launch();
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
   const p = await ctx.newPage();
   p.errs = []; p.calls = [];
   p.on('pageerror', e => p.errs.push(e.message));

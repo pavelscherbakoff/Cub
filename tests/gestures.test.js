@@ -34,6 +34,15 @@ const touchSwipe = (p, sel, dx) => p.evaluate(([sel, dx]) => {
   for (let i = 1; i <= 8; i++) ev('pointermove', x + dx * i / 8);
   ev('pointerup', x + dx);
 }, [sel, dx]);
+// Настоящее касание пальцем (события touch через протокол браузера): нажать, подержать, отпустить
+async function finger(p, x, y, hold) {
+  const cdp = p.cdp || (p.cdp = await p.context().newCDPSession(p));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await p.waitForTimeout(hold);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await p.waitForTimeout(400);
+}
+const center = async (p, sel, dx = 80) => { const b = await p.locator(sel).first().boundingBox(); return [b.x + dx, b.y + b.height / 2]; };
 const sheet = p => p.$$eval('#dlg[open] .menu-sheet button', x => x.map(b => b.textContent.trim()));
 
 test('свайп строки: вправо — куплено, влево — удалить с «Вернуть» или «есть дома»', async () => {
@@ -114,6 +123,30 @@ test('порядок категорий «Без рецептов» меняет
   assert.equal(await p.evaluate(() => document.activeElement.dataset.drag), 'school', 'фокус остаётся на ручке');
   await go(p, 'staples');
   assert.deepEqual((await p.$$eval('.gh h2', x => x.map(e => e.textContent))).slice(0, 3), ['Молочное и яйца', 'Для школы', 'Хлеб и выпечка']);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('на телефоне: меню по долгому нажатию не закрывается, когда отпускаешь палец', async () => {
+  const p = await open({ touch: true, data: { recipes: [BLINY, recipe('b', 'Борщ', 'Супы', 4, [ing('свекла', 2, 'шт', 'Овощи и фрукты')])],
+    menu: { a: 4, b: 4 }, view: 'recipes', settings: { key: 'x' } } });
+  await finger(p, ...await center(p, '.item:has-text("Борщ")'), 800);
+  assert.deepEqual(await sheet(p), ['Открыть рецепт', 'Убрать из меню', 'Удалить рецепт'], 'меню открыто после того, как палец отпущен');
+  await finger(p, ...await center(p, '#dlg .menu-sheet button:has-text("Убрать из меню")', 30), 60);
+  assert.deepEqual((await state(p)).menu, { a: 4 }, 'рецепт убран из меню');
+
+  await go(p, 'menu');
+  await finger(p, ...await center(p, '.item:has-text("Блины")'), 800);
+  await finger(p, ...await center(p, '#dlg .menu-sheet button:has-text("Убрать из меню")', 30), 60);
+  assert.deepEqual((await state(p)).menu, {});
+
+  // обычный тап по фону окна по-прежнему закрывает его
+  await go(p, 'recipes');
+  await finger(p, ...await center(p, '.item:has-text("Блины")'), 60);
+  assert.equal(await p.evaluate(() => document.querySelector('#dlg').open), true);
+  await p.waitForTimeout(500);
+  await finger(p, 195, 80, 60);
+  assert.equal(await p.evaluate(() => document.querySelector('#dlg').open), false);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

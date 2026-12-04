@@ -42,8 +42,12 @@
   // (только внутри элемента, на котором был жест: строка, карточка, экран)
   let quiet = { until: 0, el: null };
   const hush = (el, ms) => { quiet = { until: Date.now() + ms, el }; };
+  // После долгого нажатия палец отпускают над затемнённым фоном только что открытого меню:
+  // телефон присылает «тап» туда, и меню сразу закрывалось бы. Такой тап по фону гасим.
+  let menuOpenedAt = 0;
   document.addEventListener('click', e => {
     if (Date.now() < quiet.until && quiet.el && quiet.el.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
+    if (e.target.id === 'dlg' && Date.now() - menuOpenedAt < 800) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
   // ---------- Свайпы и долгое нажатие ----------
@@ -214,6 +218,7 @@
       items[+b.dataset.m][2]();
     }));
     if (!d.open) d.showModal();
+    menuOpenedAt = Date.now();
   }
 
   // Android и мышь: системное «контекстное меню» → наше
