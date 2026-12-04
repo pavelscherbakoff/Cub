@@ -190,6 +190,7 @@
       const inMenu = id in st().menu;
       return { title: r.title, items: [
         ['open', 'Открыть рецепт', () => ACTS.open(id)],
+        ['edit', 'Изменить с AI', () => ACTS.edopen(id)],
         [inMenu ? 'minus' : 'plus', inMenu ? 'Убрать из меню' : 'Добавить в меню', () => ACTS.pick(id)],
         el.dataset.act === 'open' && ['trash', 'Удалить рецепт', () => ACTS.del(id), 'danger']] };
     }

@@ -241,6 +241,18 @@ dialog[open]{animation:pop .2s ease-out}
 .sw{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);flex:none;white-space:nowrap}
 .sw input{width:20px;height:20px;accent-color:var(--accent-2)}
 
+/* Изменение рецепта с AI: что поменялось */
+.dlg-actions{position:sticky;bottom:0;z-index:1;background:var(--card);margin:10px -18px -18px;padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.dlg-actions{flex-wrap:nowrap}.dlg-actions .btn{flex:1 1 auto;padding:0 10px;white-space:nowrap}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.diff-sum{font-size:14px}
+.ing.diff li.add,ol.diff li.add{color:var(--accent);font-weight:600}
+.ing.diff li.add span:first-child::before{content:"+ ";font-weight:700}
+.ing.diff li.del{color:var(--muted);text-decoration:line-through}
+.ing.diff li.chg .q{color:var(--accent);font-weight:600}
+.ing.diff li.chg s{color:var(--muted);font-weight:400;margin-right:4px}
+ol.diff li.add::marker{color:var(--accent)}
+
 /* Жесты: подложка под строкой при свайпе */
 .swipe-bg{position:absolute;z-index:0;display:flex;align-items:center;justify-content:space-between;padding:0 20px;
   font-weight:700;font-size:14px;color:#fff;border-radius:var(--r);pointer-events:none}

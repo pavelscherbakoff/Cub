@@ -95,7 +95,7 @@ test('долгое нажатие и правая кнопка открываю�
 
   await go(p, 'recipes');
   await p.click('.item:has-text("Блины")', { button: 'right' });
-  assert.deepEqual(await sheet(p), ['Открыть рецепт', 'Убрать из меню', 'Удалить рецепт']);
+  assert.deepEqual(await sheet(p), ['Открыть рецепт', 'Изменить с AI', 'Убрать из меню', 'Удалить рецепт']);
   await p.click('#dlg .menu-sheet button:has-text("Убрать из меню")');
   assert.deepEqual((await state(p)).menu, {});
 
@@ -131,7 +131,7 @@ test('на телефоне: меню по долгому нажатию не з
   const p = await open({ touch: true, data: { recipes: [BLINY, recipe('b', 'Борщ', 'Супы', 4, [ing('свекла', 2, 'шт', 'Овощи и фрукты')])],
     menu: { a: 4, b: 4 }, view: 'recipes', settings: { key: 'x' } } });
   await finger(p, ...await center(p, '.item:has-text("Борщ")'), 800);
-  assert.deepEqual(await sheet(p), ['Открыть рецепт', 'Убрать из меню', 'Удалить рецепт'], 'меню открыто после того, как палец отпущен');
+  assert.deepEqual(await sheet(p), ['Открыть рецепт', 'Изменить с AI', 'Убрать из меню', 'Удалить рецепт'], 'меню открыто после того, как палец отпущен');
   await finger(p, ...await center(p, '#dlg .menu-sheet button:has-text("Убрать из меню")', 30), 60);
   assert.deepEqual((await state(p)).menu, { a: 4 }, 'рецепт убран из меню');
 

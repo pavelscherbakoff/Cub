@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 2; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 14;
+const VERSION = 15;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -880,15 +880,96 @@ function openRecipe(id) {
   ${metaLine(r)}
   <label class="f" for="dish">Категория</label>
   <select id="dish" data-id="${r.id}">${DISHES.map(c => `<option${c === r.dish ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+  ${aiUndo && aiUndo.id === r.id ? `<div class="note row" style="justify-content:space-between;margin-top:12px"><span>Рецепт изменён с AI.</span><button class="btn" data-act="edundo" data-id="${r.id}">Вернуть как было</button></div>` : ''}
   <h4>Ингредиенты</h4>${ingList(r.ingredients)}
   ${r.steps.length ? `<h4>Как готовить</h4><ol>${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
   <div class="row">
     <button class="btn primary" data-act="tomenu" data-id="${r.id}">${inMenu ? 'Убрать из меню' : 'Добавить в меню'}</button>
+    <button class="btn" data-act="edopen" data-id="${r.id}">Изменить с AI</button>
     <button class="btn" data-act="close">Закрыть</button>
     <button class="btn danger" data-act="del" data-id="${r.id}">Удалить</button>
   </div></div>`;
   if (!d.open) d.showModal();
 }
+
+// ---------- Изменение сохранённого рецепта с помощью AI ----------
+// Черновик живёт только в памяти, пока открыто окно; рецепт меняется лишь по «Сохранить».
+let aiEd = null; // { id, draft, asks: [], text, busy, err }
+let aiUndo = null; // { id, before } — прежняя версия последнего изменённого рецепта, чтобы вернуть
+const EDIT_HINTS = ['Распиши шаги подробнее', 'Сделай проще и быстрее', 'Пересчитай на 2 порции', 'Без мяса'];
+
+async function aiEditRecipe(r, ask) {
+  const src = {
+    title: r.title, dish: r.dish, servings: r.servings, time: r.time || '',
+    ingredients: r.ingredients.map(({ name, qty, unit, note, cat }) => ({ name, qty, unit, note, cat })),
+    steps: r.steps,
+  };
+  const [out] = await toJson(`Ниже сохранённый рецепт в JSON. Измени его по просьбе пользователя и верни один исправленный рецепт целиком (массив из одного рецепта).
+Просьба пользователя: «${ask}»
+- Меняй только то, о чём просят. Всё остальное верни без изменений: те же названия продуктов, количества, единицы, категории и шаги.
+- Если меняется число порций — пересчитай количества всех ингредиентов и укажи новое servings.
+- Если заменяешь, убираешь или добавляешь продукт — поправь и шаги, где он упоминается.
+- Шаги — понятные предложения, в каждом одно законченное действие, без нумерации.
+- source и url оставь пустыми.
+
+РЕЦЕПТ:
+${JSON.stringify(src)}
+`);
+  if (!out) throw new Error('Gemini не вернул рецепт. Попробуйте сформулировать просьбу иначе.');
+  return out;
+}
+
+// Что поменялось: ингредиенты (добавлен, убран, другое количество), порции, название, шаги
+function recipeDiff(a, b) {
+  const key = i => CubIng.canon(i.name).key + '|' + i.unit;
+  const A = new Map(a.ingredients.map(i => [key(i), i])), B = new Map(b.ingredients.map(i => [key(i), i]));
+  const byName = (m, i) => [...m.values()].find(x => CubIng.canon(x.name).key === CubIng.canon(i.name).key);
+  let add = 0, del = 0, chg = 0;
+  const rows = b.ingredients.map(i => {
+    const o = A.get(key(i)) || byName(A, i);
+    const q = esc(fmtQty(i.qty, i.unit));
+    if (!o) { add++; return `<li class="add"><span>${esc(i.name)}${i.note ? ` <small class="q">${esc(i.note)}</small>` : ''}</span><span class="q">${q}</span></li>`; }
+    if (o.unit !== i.unit || Math.abs(o.qty - i.qty) > 1e-6) { chg++; return `<li class="chg"><span>${esc(i.name)}</span><span class="q"><s>${esc(fmtQty(o.qty, o.unit))}</s> ${q}</span></li>`; }
+    return `<li><span>${esc(i.name)}${i.note ? ` <small class="q">${esc(i.note)}</small>` : ''}</span><span class="q">${q}</span></li>`;
+  });
+  for (const o of a.ingredients) if (!B.has(key(o)) && !byName(B, o)) { del++; rows.push(`<li class="del"><span>${esc(o.name)}</span><span class="q">${esc(fmtQty(o.qty, o.unit))}</span></li>`); }
+  const oldSteps = new Set(a.steps.map(s => s.trim()));
+  const newSteps = b.steps.filter(s => !oldSteps.has(s.trim())).length;
+  const goneSteps = a.steps.length - (b.steps.length - newSteps);
+  const sum = [
+    b.title !== a.title ? `название: «${esc(b.title)}»` : '',
+    b.servings !== a.servings ? `порций: ${a.servings} → ${b.servings}` : '',
+    b.dish !== a.dish ? `категория: ${esc(b.dish)}` : '',
+    add ? `добавлено ${add}` : '', del ? `убрано ${del}` : '', chg ? `изменено количество: ${chg}` : '',
+    newSteps || goneSteps ? `шаги: ${b.steps.length}${newSteps ? `, новых или переписанных ${newSteps}` : ''}` : '',
+  ].filter(Boolean);
+  return `<div class="note diff-sum">${sum.length ? sum.join(' · ') : 'Gemini ничего не поменял — попробуйте сформулировать иначе.'}</div>
+  <h4>Ингредиенты</h4><ul class="ing diff">${rows.join('')}</ul>
+  ${b.steps.length ? `<h4>Как готовить</h4><ol class="diff">${b.steps.map(s => `<li${oldSteps.has(s.trim()) ? '' : ' class="add"'}>${esc(s)}</li>`).join('')}</ol>` : ''}`;
+}
+
+function openEdit(id) {
+  const r = S.recipes.find(x => x.id === id);
+  if (!r) return;
+  if (!aiEd || aiEd.id !== id) aiEd = { id, draft: null, asks: [], text: '', busy: false, err: '' };
+  const e = aiEd, d = $('#dlg');
+  d.innerHTML = `<div class="dlg" data-edit="${esc(id)}">
+  <h3 tabindex="-1" autofocus>Изменить с AI</h3>
+  <p class="hint" style="margin-top:0">${esc(r.title)}${e.asks.length ? ` · ${e.asks.map(a => `«${esc(a)}»`).join(', ')}` : ''}</p>
+  ${e.draft ? recipeDiff(r, e.draft) : ''}
+  <label class="f" for="ea">${e.draft ? 'Что ещё изменить?' : 'Что изменить в рецепте?'}</label>
+  <textarea id="ea" style="min-height:80px" placeholder="Например: замени сливки на молоко; на 6 порций; без духовки; распиши шаги подробнее">${esc(e.text)}</textarea>
+  <div class="chips wrap">${EDIT_HINTS.map(h => `<button type="button" class="chip" data-act="edhint" data-t="${esc(h)}">${esc(h)}</button>`).join('')}</div>
+  ${e.err ? `<div class="err">${esc(e.err)}</div>` : ''}
+  ${e.busy ? '<div class="busy"><span class="spin"></span>Gemini переписывает рецепт… Обычно 5–20 секунд.</div>' : ''}
+  <div class="row dlg-actions">
+    ${e.draft ? `<button class="btn primary" data-act="edsave" data-id="${id}" ${e.busy ? 'disabled' : ''}>Сохранить</button>` : ''}
+    <button class="btn ${e.draft ? '' : 'primary'}" data-act="edgo" data-id="${id}" ${e.busy ? 'disabled' : ''}>${e.draft ? 'Изменить ещё' : 'Изменить'}</button>
+    <button class="btn" data-act="edcancel" data-id="${id}">Отмена</button>
+  </div></div>`;
+  if (!d.open) d.showModal();
+}
+const editOpen = id => $('#dlg').open && !!document.querySelector(`#dlg [data-edit="${CSS.escape(id)}"]`);
 
 // ---------- Действия ----------
 async function run(label, fn) {
@@ -908,6 +989,45 @@ const ACTS = {
     parseInput(t);
   },
   open: openRecipe,
+  edopen(id) { if (aiEd && aiEd.id !== id) aiEd = null; openEdit(id); },
+  edhint(_, el) {
+    const t = $('#ea');
+    t.value = t.value.trim() ? `${t.value.trim().replace(/[;,.]$/, '')}; ${el.dataset.t.toLowerCase()}` : el.dataset.t;
+  },
+  async edgo(id) {
+    const r = S.recipes.find(x => x.id === id);
+    const ask = $('#ea').value.trim();
+    if (!r || !aiEd || aiEd.busy) return;
+    if (!ask) { toast('Напишите, что изменить'); return; }
+    Object.assign(aiEd, { text: ask, busy: true, err: '' });
+    openEdit(id);
+    const e = aiEd;
+    try {
+      e.draft = await aiEditRecipe(e.draft || r, ask);
+      e.asks.push(ask); e.text = '';
+    } catch (x) { e.err = x.message || String(x); }
+    e.busy = false; save();
+    if (aiEd === e && editOpen(id)) openEdit(id);
+  },
+  edsave(id) {
+    const r = S.recipes.find(x => x.id === id);
+    if (!r || !aiEd || !aiEd.draft) return;
+    const before = JSON.parse(JSON.stringify(r)), n = aiEd.draft;
+    Object.assign(r, {
+      title: n.title || r.title, dish: n.dish, servings: n.servings, time: n.time || r.time,
+      ingredients: n.ingredients, steps: n.steps.length ? n.steps : r.steps, edited: Date.now(),
+    });
+    aiEd = null; aiUndo = { id, before };
+    save(); openRecipe(id); render(); toast('Рецепт изменён');
+  },
+  edundo(id) {
+    const x = S.recipes.find(y => y.id === id);
+    if (!x || !aiUndo || aiUndo.id !== id) return;
+    for (const k of Object.keys(x)) delete x[k];
+    Object.assign(x, aiUndo.before);
+    aiUndo = null; save(); openRecipe(id); render(); toast('Вернули прежний вариант');
+  },
+  edcancel(id) { aiEd = null; openRecipe(id); },
   close() { $('#dlg').close(); },
   del(id) {
     const r = S.recipes.find(x => x.id === id);
