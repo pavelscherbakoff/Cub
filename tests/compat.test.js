@@ -1,0 +1,114 @@
+// Обратная совместимость данных: новая версия открывает данные любой прошлой версии (см. CLAUDE.md).
+// Каждый файл tests/fixtures/data-*.json проверяется автоматически.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), path = require('path');
+const { open, close, state, stored, go, VIEWS } = require('./helpers');
+after(close);
+
+const DATA_VERSION = Number(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').match(/const DATA_VERSION = (\d+)/)[1]);
+const DIR = path.join(__dirname, 'fixtures');
+const FIXTURES = fs.readdirSync(DIR).filter(f => /^data-\d+.*\.json$/.test(f));
+const read = f => fs.readFileSync(path.join(DIR, f), 'utf8');
+
+// Пройти по всем вкладкам и открыть окна — нигде не должно быть ошибок
+async function visitAll(p) {
+  for (const v of VIEWS) await go(p, v);
+  await go(p, 'list');
+  if (await p.$('[data-act=have]')) { await p.click('[data-act=have]'); await p.click('[data-act=close]'); }
+  await go(p, 'recipes');
+  if (await p.$('[data-act=open]')) { await p.click('[data-act=open]'); await p.click('[data-act=close]'); }
+  await go(p, 'staples');
+  if (await p.$('[data-act=stedit]')) { await p.click('[data-act=stedit]'); await p.click('[data-act=close]'); }
+}
+
+test('есть данные каждой версии от 1 до текущей', () => {
+  const have = new Set(FIXTURES.map(f => Number(f.match(/^data-(\d+)/)[1])));
+  for (let v = 1; v <= DATA_VERSION; v++) assert.ok(have.has(v), `нет tests/fixtures/data-${v}*.json`);
+});
+
+for (const file of FIXTURES) {
+  test(`${file}: открывается, ничего не теряется, переводится в версию ${DATA_VERSION}`, async () => {
+    const raw = read(file), old = JSON.parse(raw);
+    const p = await open({ data: raw });
+    await visitAll(p);
+    assert.deepEqual(p.errs, []);
+    const d = await stored(p);
+    assert.equal(d.dataVersion, DATA_VERSION);
+
+    // ничего не потерялось
+    assert.deepEqual(d.recipes.map(r => [r.id, r.title, r.servings, r.ingredients.length]),
+      old.recipes.map(r => [r.id, r.title, r.servings, r.ingredients.length]));
+    assert.deepEqual(d.menu, old.menu);
+    assert.equal(d.settings.key, old.settings.key);
+    if (old.list) assert.deepEqual(d.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]),
+      old.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]));
+    for (const k of ['plan', 'pantry', 'staples', 'picks']) if (old[k]) assert.deepEqual(d[k], old[k], k);
+
+    // всё в текущем формате
+    for (const r of d.recipes) assert.ok(r.dish, `категория блюда у «${r.title}»`);
+    assert.ok(d.staples.cats.length && d.staples.items.length);
+    assert.ok(d.picks && d.plan && d.pantry);
+
+    // копия старых данных сохранена перед миграцией
+    const from = old.dataVersion || 1;
+    if (from < DATA_VERSION) assert.equal(await p.evaluate(k => localStorage.getItem(k), 'cub.v1.backup.' + from), raw);
+
+    // каждая строка списка видна на экране
+    if (old.list) {
+      await go(p, 'list');
+      const shown = await p.$$eval('.buy[data-id]', x => x.map(e => e.dataset.id));
+      for (const i of old.list.items) assert.ok(shown.includes(i.id), `строка «${i.name}» на экране`);
+    }
+    await p.close();
+  });
+}
+
+test('миграция 1 → 2: категории блюд и устаревшая модель', async () => {
+  const p = await open({ data: read('data-1-app1.json') });
+  const s = await state(p);
+  assert.deepEqual(s.recipes.map(r => r.dish), ['Супы', 'Завтраки']);
+  assert.equal(s.settings.model, '', 'gemini-2.5-flash → автовыбор');
+  await p.close();
+});
+
+test('после «Удалить всё» данные в текущем формате', async () => {
+  const p = await open({ data: read(`data-2.json`) });
+  await go(p, 'settings');
+  p.on('dialog', d => d.accept());
+  await p.click('[data-act=wipe]');
+  const d = await stored(p);
+  assert.equal(d.recipes.length, 0);
+  assert.equal(d.dataVersion, DATA_VERSION);
+  assert.ok(d.staples.items.length);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('пустой телефон', async () => {
+  const p = await open();
+  await visitAll(p);
+  assert.deepEqual(p.errs, []);
+  assert.equal((await stored(p)).dataVersion, DATA_VERSION);
+  await p.close();
+});
+
+test('повреждённые данные не стираются молча: сохраняется копия', async () => {
+  const p = await open({ data: '{oops' });
+  await visitAll(p);
+  assert.deepEqual(p.errs, []);
+  assert.equal(await p.evaluate(() => localStorage.getItem('cub.v1.unreadable')), '{oops');
+  await p.close();
+});
+
+test('данные от более новой версии: старая копия приложения показывает их, но не перезаписывает', async () => {
+  const newer = { ...JSON.parse(read('data-2.json')), dataVersion: DATA_VERSION + 1, future: { x: 1 } };
+  const p = await open({ data: newer });
+  await go(p, 'list');
+  assert.ok((await p.$$('.buy')).length > 0);
+  await p.locator('.buy[data-act=tick]').first().click({ position: { x: 20, y: 20 } });
+  assert.deepEqual(await stored(p), newer, 'данные не изменились');
+  await p.waitForFunction(() => /более новой версией/.test(document.querySelector('#toast').textContent), null, { timeout: 5000 });
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

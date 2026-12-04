@@ -1,0 +1,17 @@
+{
+  "recipes": [
+    { "id": "a", "title": "Борщ", "servings": 4, "time": "1,5 ч", "source": "eda.ru", "url": "https://eda.ru/borsch", "steps": ["Сварить бульон"],
+      "ingredients": [
+        { "name": "свекла", "qty": 300, "unit": "г", "cat": "Овощи и фрукты", "note": "" },
+        { "name": "говядина", "qty": 500, "unit": "г", "cat": "Мясо и рыба", "note": "" },
+        { "name": "соль", "qty": 0, "unit": "по вкусу", "cat": "Специи и соусы", "note": "" }] },
+    { "id": "b", "title": "Сырники", "servings": 2, "steps": [],
+      "ingredients": [{ "name": "творог", "qty": 400, "unit": "г", "cat": "Молочное и яйца", "note": "" }] }
+  ],
+  "results": [], "query": "борщ", "menu": { "a": 4 }, "view": "list",
+  "settings": { "key": "AIzaOLD", "model": "gemini-2.5-flash" },
+  "list": { "created": 1764800000000, "dishes": [{ "title": "Борщ", "servings": 4 }], "items": [
+    { "id": "x1", "name": "свекла", "qty": 300, "unit": "г", "cat": "Овощи и фрукты", "from": ["Борщ"], "done": false },
+    { "id": "x2", "name": "говядина", "qty": 500, "unit": "г", "cat": "Мясо и рыба", "from": ["Борщ"], "done": true },
+    { "id": "x3", "name": "соль", "qty": 0, "unit": "", "cat": "Специи и соусы", "from": ["Борщ"], "done": false }] }
+}

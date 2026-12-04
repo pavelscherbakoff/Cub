@@ -1,5 +1,10 @@
-require('./ingredients.js'); // запуск: node ingredients.test.js
+// Сопоставление ингредиентов: что должно складываться в одну строку, а что — нет.
+// Запуск: node --test tests/  (или только этот файл: node --test tests/ingredients.test.js)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../ingredients.js');
 const { canon } = globalThis.CubIng;
+
 const same = [['лук','лук репчатый'],['лук','Луковица'],['яйцо','яйца'],['яйца куриные','яйцо С0'],['свёкла','свекла'],['свекла','свеклы'],
  ['филе куриное','куриное филе'],['куриная грудка','филе куриное'],['помидоры','томаты'],['помидор','помидоры'],['сметана 20%','сметана'],['сметана 15 %','сметана'],
  ['мука','мука пшеничная'],['мука','мука пшеничная высшего сорта'],['сахар','сахар-песок'],['чеснок','зубчик чеснока'],['чеснок','зубчики чеснока'],
@@ -14,15 +19,12 @@ const diff = [['лук','лук зеленый'],['лук','лук красны�
  ['мука','мука ржаная'],['мука','крахмал'],['курица','куриное филе'],['куриное филе','куриные бедра'],['говядина','свинина'],['сливки','сливочное масло'],
  ['сыр','сыр моцарелла'],['яйцо','перепелиные яйца'],['лимон','лимонный сок'],['капуста белокочанная','капуста пекинская'],['соль','солод'],['рис','рисовая лапша'],
  ['уксус','уксус яблочный'],['молоко','молоко сгущенное'],['сода','содовая вода']];
-let bad = 0;
-for (const [a, b] of same) { const x = canon(a), y = canon(b); const ok = x.key === y.key; if (!ok) bad++; if (!ok) console.log('НЕ СЛОЖИЛОСЬ:', a, '|', b, '→', x.key, '/', y.key); }
-for (const [a, b] of diff) { const x = canon(a), y = canon(b); const ok = x.key !== y.key; if (!ok) bad++; if (!ok) console.log('ЛИШНЕЕ СЛИЯНИЕ:', a, '|', b, '→', x.key); }
-console.log(`должны сложиться: ${same.length}, не должны: ${diff.length}, ошибок: ${bad}`);
-const { merge } = globalThis.CubIng;
-console.log(merge([
- { name: 'лук репчатый', qty: 1, unit: 'шт', cat: 'Овощи', from: 'Борщ' }, { name: 'лук', qty: 150, unit: 'г', cat: 'Овощи', from: 'Плов' },
- { name: 'молоко', qty: 200, unit: 'мл', cat: 'М', from: 'Блины' }, { name: 'молоко 3,2%', qty: 103, unit: 'г', cat: 'М', from: 'Каша' },
- { name: 'соль', qty: 0, unit: 'по вкусу', cat: 'С', from: 'Борщ' }, { name: 'соль поваренная', qty: 10, unit: 'г', cat: 'С', from: 'Плов' },
- { name: 'яйца', qty: 2, unit: 'шт', cat: 'М', from: 'Блины' }, { name: 'яйцо куриное', qty: 1, unit: 'шт', cat: 'М', from: 'Каша' },
-]).map(i => `${i.name}: ${+i.qty.toFixed(2)} ${i.unit}${i.approx ? ' (≈)' : ''} ← ${i.spelled.join(', ') || '-'}`).join('\n'));
-if (bad) process.exitCode = 1;
+
+test('разные записи одного продукта складываются', () => {
+  const bad = same.filter(([a, b]) => canon(a).key !== canon(b).key).map(([a, b]) => `${a} | ${b}`);
+  assert.deepEqual(bad, []);
+});
+test('разные продукты не смешиваются', () => {
+  const bad = diff.filter(([a, b]) => canon(a).key === canon(b).key).map(([a, b]) => `${a} | ${b}`);
+  assert.deepEqual(bad, []);
+});

@@ -1,0 +1,583 @@
+{
+ "recipes": [
+  {
+   "id": "a",
+   "title": "Блины",
+   "dish": "Завтраки",
+   "servings": 4,
+   "ingredients": [
+    {
+     "name": "молоко",
+     "qty": 500,
+     "unit": "мл",
+     "cat": "Молочное и яйца",
+     "note": ""
+    },
+    {
+     "name": "яйца",
+     "qty": 3,
+     "unit": "шт",
+     "cat": "Молочное и яйца",
+     "note": ""
+    }
+   ],
+   "steps": [],
+   "source": "",
+   "url": "",
+   "lastUsed": 1796419745798
+  }
+ ],
+ "results": [],
+ "query": "",
+ "menu": {
+  "a": 4
+ },
+ "list": {
+  "created": 1796419745798,
+  "dishes": [
+   {
+    "title": "Блины",
+    "servings": 4
+   }
+  ],
+  "items": [
+   {
+    "name": "молоко",
+    "unit": "мл",
+    "qty": 500,
+    "cat": "Молочное и яйца",
+    "from": [
+     "Блины"
+    ],
+    "approx": false,
+    "spelled": [],
+    "id": "mx9hxn2eh7nlk",
+    "done": false,
+    "haveAll": false,
+    "have": 0.2
+   },
+   {
+    "name": "яйцо",
+    "unit": "шт",
+    "qty": 13,
+    "cat": "Молочное и яйца",
+    "from": [
+     "Блины"
+    ],
+    "approx": false,
+    "spelled": [],
+    "id": "mx9hxn2eot4t5",
+    "done": false,
+    "haveAll": false,
+    "extra": 10,
+    "tags": [
+     "без рецепта"
+    ],
+    "stapleIds": [
+     "mx9hxn0d452k9"
+    ]
+   },
+   {
+    "id": "mx9hxn3b26fxj",
+    "name": "хлеб",
+    "qty": 0,
+    "unit": "",
+    "cat": "Хлеб и выпечка",
+    "from": [],
+    "manual": true,
+    "done": true
+   },
+   {
+    "id": "mx9hxnd0l488h",
+    "name": "сок в пакетиках",
+    "qty": 5,
+    "unit": "шт",
+    "cat": "Напитки",
+    "from": [],
+    "manual": true,
+    "tags": [
+     "для школы"
+    ],
+    "stapleIds": [
+     "mx9hxn0d8v0xa"
+    ],
+    "done": false
+   },
+   {
+    "id": "mx9hxnd0z6iyc",
+    "name": "Губки для посуды",
+    "qty": 0,
+    "unit": "",
+    "cat": "Бытовая химия",
+    "from": [],
+    "manual": true,
+    "tags": [],
+    "stapleIds": [
+     "mx9hxn0d40850"
+    ],
+    "done": false
+   }
+  ]
+ },
+ "view": "staples",
+ "settings": {
+  "key": "AIzaX",
+  "model": ""
+ },
+ "dataVersion": 2,
+ "plan": {},
+ "pantry": [],
+ "staples": {
+  "cats": [
+   {
+    "id": "school",
+    "name": "Для школы",
+    "kind": "food",
+    "count": true,
+    "dept": "",
+    "hint": "перекус с собой"
+   },
+   {
+    "id": "dairy",
+    "name": "Молочное и яйца",
+    "kind": "food",
+    "count": true,
+    "dept": "Молочное и яйца"
+   },
+   {
+    "id": "bread",
+    "name": "Хлеб и выпечка",
+    "kind": "food",
+    "count": true,
+    "dept": "Хлеб и выпечка"
+   },
+   {
+    "id": "fruit",
+    "name": "Овощи и фрукты",
+    "kind": "food",
+    "count": true,
+    "dept": "Овощи и фрукты"
+   },
+   {
+    "id": "sweet",
+    "name": "Сладкое и снеки",
+    "kind": "food",
+    "count": true,
+    "dept": "Сладкое и снеки"
+   },
+   {
+    "id": "drink",
+    "name": "Чай, кофе, напитки",
+    "kind": "food",
+    "count": true,
+    "dept": "Напитки"
+   },
+   {
+    "id": "groc",
+    "name": "Бакалея",
+    "kind": "food",
+    "count": true,
+    "dept": "Бакалея"
+   },
+   {
+    "id": "chem",
+    "name": "Бытовая химия",
+    "kind": "home",
+    "count": false
+   },
+   {
+    "id": "house",
+    "name": "Мелочи для дома",
+    "kind": "home",
+    "count": false
+   },
+   {
+    "id": "hyg",
+    "name": "Гигиена",
+    "kind": "home",
+    "count": false
+   }
+  ],
+  "items": [
+   {
+    "id": "mx9hxn0d8v0xa",
+    "cat": "school",
+    "name": "Сок в пакетиках",
+    "unit": "шт",
+    "usual": 5,
+    "dept": "Напитки"
+   },
+   {
+    "id": "mx9hxn0dm0ad4",
+    "cat": "school",
+    "name": "Йогурт питьевой",
+    "unit": "шт",
+    "usual": 5,
+    "dept": "Молочное и яйца"
+   },
+   {
+    "id": "mx9hxn0d9s5yy",
+    "cat": "school",
+    "name": "Сырок глазированный",
+    "unit": "шт",
+    "usual": 3,
+    "dept": "Молочное и яйца"
+   },
+   {
+    "id": "mx9hxn0docyf1",
+    "cat": "school",
+    "name": "Батончик злаковый",
+    "unit": "шт",
+    "usual": 5,
+    "dept": "Сладкое и снеки"
+   },
+   {
+    "id": "mx9hxn0dbpt8e",
+    "cat": "school",
+    "name": "Печенье в упаковке",
+    "unit": "шт",
+    "usual": 5,
+    "dept": "Сладкое и снеки"
+   },
+   {
+    "id": "mx9hxn0dqeqb4",
+    "cat": "dairy",
+    "name": "Молоко",
+    "unit": "л",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dso8fi",
+    "cat": "dairy",
+    "name": "Кефир",
+    "unit": "л",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d452k9",
+    "cat": "dairy",
+    "name": "Яйца",
+    "unit": "шт",
+    "usual": 10,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d04uzn",
+    "cat": "dairy",
+    "name": "Сыр",
+    "unit": "г",
+    "usual": 300,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d4e2j5",
+    "cat": "dairy",
+    "name": "Творог",
+    "unit": "пачка",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dut3f7",
+    "cat": "dairy",
+    "name": "Йогурт",
+    "unit": "шт",
+    "usual": 4,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d1oz94",
+    "cat": "dairy",
+    "name": "Масло сливочное",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d5yz8k",
+    "cat": "bread",
+    "name": "Хлеб",
+    "unit": "шт",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d3l2ct",
+    "cat": "bread",
+    "name": "Батон",
+    "unit": "шт",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d07u7s",
+    "cat": "bread",
+    "name": "Лаваш",
+    "unit": "шт",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dyor2i",
+    "cat": "fruit",
+    "name": "Бананы",
+    "unit": "кг",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0da9hck",
+    "cat": "fruit",
+    "name": "Яблоки",
+    "unit": "кг",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d69mvq",
+    "cat": "fruit",
+    "name": "Огурцы",
+    "unit": "кг",
+    "usual": 0.5,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dbot3a",
+    "cat": "fruit",
+    "name": "Помидоры",
+    "unit": "кг",
+    "usual": 0.5,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0ds4dr2",
+    "cat": "fruit",
+    "name": "Картофель",
+    "unit": "кг",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d1m053",
+    "cat": "sweet",
+    "name": "Шоколад",
+    "unit": "шт",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d31pd5",
+    "cat": "sweet",
+    "name": "Печенье",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dkg5v3",
+    "cat": "sweet",
+    "name": "Конфеты",
+    "unit": "г",
+    "usual": 300,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dii7er",
+    "cat": "sweet",
+    "name": "Мороженое",
+    "unit": "шт",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dtppet",
+    "cat": "drink",
+    "name": "Кофе",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dw5i12",
+    "cat": "drink",
+    "name": "Чай",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d249cu",
+    "cat": "drink",
+    "name": "Сок",
+    "unit": "л",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dpkc61",
+    "cat": "drink",
+    "name": "Вода питьевая",
+    "unit": "бутылка",
+    "usual": 2,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0davnlb",
+    "cat": "groc",
+    "name": "Овсяные хлопья",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d7f8us",
+    "cat": "groc",
+    "name": "Сахар",
+    "unit": "кг",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d0sxpg",
+    "cat": "groc",
+    "name": "Макароны",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d0gmf3",
+    "cat": "groc",
+    "name": "Рис",
+    "unit": "пачка",
+    "usual": 1,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d75gwk",
+    "cat": "chem",
+    "name": "Средство для посуды",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d5pbsq",
+    "cat": "chem",
+    "name": "Стиральный порошок",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d40850",
+    "cat": "chem",
+    "name": "Губки для посуды",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d0og8a",
+    "cat": "chem",
+    "name": "Средство для пола",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dxl5fh",
+    "cat": "chem",
+    "name": "Чистящее средство",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0drrbtb",
+    "cat": "house",
+    "name": "Мешки для мусора",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d5kfvr",
+    "cat": "house",
+    "name": "Батарейки",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d8omcq",
+    "cat": "house",
+    "name": "Фольга",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dr5e2o",
+    "cat": "house",
+    "name": "Пищевая плёнка",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d6gkt8",
+    "cat": "house",
+    "name": "Бумажные полотенца",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0ddsztl",
+    "cat": "house",
+    "name": "Салфетки",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dzsfba",
+    "cat": "hyg",
+    "name": "Туалетная бумага",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dx8sly",
+    "cat": "hyg",
+    "name": "Зубная паста",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0dy0oa2",
+    "cat": "hyg",
+    "name": "Мыло",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   },
+   {
+    "id": "mx9hxn0d09ela",
+    "cat": "hyg",
+    "name": "Шампунь",
+    "unit": "",
+    "usual": 0,
+    "dept": ""
+   }
+  ]
+ },
+ "picks": {
+  "mx9hxn0d1m053": 2
+ }
+}

@@ -1,0 +1,115 @@
+// Меню по категориям, сведение разных записей продукта, список: вручную, «есть дома», удаление, копирование, «Поделиться».
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { open, close, ing, recipe, ok, fail, state, idle, items, go, APP } = require('./helpers');
+after(close);
+
+test('категории блюд угадываются, «Предложить меню» берёт нужное число из каждой категории', async () => {
+  const titles = ['Борщ украинский', 'Куриный суп с лапшой', 'Щи из свежей капусты', 'Плов с говядиной', 'Котлеты домашние', 'Тирамису', 'Что-то непонятное'];
+  const recipes = titles.map((t, i) => ({ id: 'r' + i, title: t, servings: 4, steps: [], ingredients: [ing('соль', 5, 'г', 'Специи и соусы')] }));
+  const p = await open({ data: { recipes, view: 'menu', settings: { key: 'x' } } });
+  const dish = Object.fromEntries((await state(p)).recipes.map(r => [r.title, r.dish]));
+  assert.equal(dish['Борщ украинский'], 'Супы');
+  assert.equal(dish['Тирамису'], 'Десерты');
+  assert.equal(dish['Что-то непонятное'], 'Другое');
+  for (let i = 0; i < 2; i++) await p.click('[data-act=plan][data-cat="Супы"][data-d="1"]');
+  await p.click('[data-act=plan][data-cat="Мясо"][data-d="1"]');
+  await p.click('[data-act=suggest]');
+  const s = await state(p);
+  const picked = Object.keys(s.menu).map(id => s.recipes.find(r => r.id === id).dish).sort();
+  assert.deepEqual(picked, ['Мясо', 'Супы', 'Супы']);
+  // смена категории в карточке рецепта
+  await go(p, 'recipes'); await p.click('[data-act=open][data-id=r6]'); await p.selectOption('#dish', 'Закуски');
+  assert.equal((await state(p)).recipes.find(r => r.id === 'r6').dish, 'Закуски');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+const BORSCH = recipe('a', 'Борщ', 'Супы', 4, [ing('свёкла', 2, 'шт', 'Овощи и фрукты'), ing('лук репчатый', 1, 'шт', 'Овощи и фрукты'),
+  ing('картофель', 400, 'г', 'Овощи и фрукты'), ing('сметана 20%', 100, 'г', 'Молочное и яйца'), ing('соль', 0, 'по вкусу', 'Специи и соусы'),
+  ing('зубчик чеснока', 2, 'шт', 'Овощи и фрукты')]);
+const DRANIKI = recipe('b', 'Драники', 'Завтраки', 4, [ing('картошка', 600, 'г', 'Овощи и фрукты'), ing('луковица', 100, 'г', 'Овощи и фрукты'),
+  ing('яйца', 2, 'шт', 'Молочное и яйца'), ing('сметана', 150, 'г', 'Молочное и яйца'), ing('соль поваренная', 5, 'г', 'Специи и соусы'),
+  ing('чеснок', 1, 'шт', 'Овощи и фрукты'), ing('яйцо куриное', 1, 'шт', 'Молочное и яйца')]);
+
+test('разные записи одного продукта сводятся в одну строку; Gemini получает известные названия', async () => {
+  let prompt = '';
+  const p = await open({ data: { recipes: [BORSCH, DRANIKI], view: 'menu', menu: { a: 4, b: 4 }, settings: { key: 'x' } },
+    gemini: ({ prompt: t }) => { prompt = t; return ok('[]'); } });
+  await p.click('[data-act=build]');
+  const L = items(await state(p));
+  assert.equal(L['картофель'].qty, 1000);
+  assert.equal(L['сметана'].qty, 250);
+  assert.equal(L['чеснок'].qty, 3);
+  assert.equal(L['яйцо'].qty, 3);
+  assert.ok(L['лук'].approx, 'шт + г — приблизительно');
+  await go(p, 'search'); await p.click('details.card summary'); await p.fill('#pt', 'Оладьи: мука 200 г'); await p.click('[data-act=parse]'); await idle(p);
+  assert.match(prompt, /Уже известные[^\n]*картофель/);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('ручные продукты, «есть дома», «всегда есть дома», удаление крестиком, копирование', async () => {
+  const p = await open({ data: { recipes: [DRANIKI], view: 'menu', menu: { b: 4 }, settings: { key: 'x' } } });
+  await p.click('[data-act=build]');
+  for (const t of ['молоко 1 л', 'хлеб', '2 батона', 'яйца 10', 'туалетная бумага']) { await p.fill('#an', t); await p.press('#an', 'Enter'); }
+  let L = items(await state(p));
+  assert.equal(L['яйцо'].qty, 13, 'ручные яйца сложились с рецептом');
+  assert.equal(L['яйцо'].extra, 10);
+  assert.equal(L['молоко'].qty, 1000);
+  assert.ok(L['2 батона'], '«2 батона» остаются как написано');
+
+  await p.click('.buy:has-text("картофель") [data-act=have]');
+  assert.notEqual(await p.evaluate(() => document.activeElement.id), 'hv', 'поле в окне домика не получает фокус (клавиатура не открывается)');
+  await p.fill('#hv', '300'); await p.click('[data-act=sethave]');
+  await p.click('.buy:has-text("соль") [data-act=have]'); await p.click('[data-act=pantry]'); await p.click('[data-act=close]');
+  L = items(await state(p));
+  assert.equal(L['картофель'].have, 300);
+  assert.ok(L['соль'].haveAll);
+  assert.match(await p.evaluate(() => window.__cub.listText()), /☐ картофель — 300 г/, 'в списке только недостающее');
+
+  await go(p, 'menu'); await p.click('[data-act=build]');
+  L = items(await state(p));
+  assert.equal(L['яйцо'].qty, 13, 'добавка сохраняется при пересборке');
+  assert.ok(L['хлеб'] && L['туалетная бумага'], 'ручные продукты сохраняются при пересборке');
+  assert.ok(L['соль'].haveAll, '«всегда есть дома» применяется к новому списку');
+
+  await p.click('.buy:has-text("туалетная бумага") [data-act=delitem]');
+  assert.ok(!items(await state(p))['туалетная бумага'], 'удалено крестиком');
+  await p.click('.buy:has-text("яйцо") [data-act=have]'); await p.click('[data-act=delextra]');
+  assert.equal(items(await state(p))['яйцо'].qty, 3, 'добавку можно убрать из строки рецепта');
+
+  const text = await p.evaluate(() => window.__cub.listText());
+  assert.match(text, /☐ картофель — 600 г/, 'отметка «есть дома» действует только для одного списка');
+  assert.doesNotMatch(text, /соль/);
+  assert.equal(text.match(/^Молочное и яйца:/gm).length, 1, 'каждый отдел один раз');
+
+  const parsed = await p.evaluate(() => ['сыр 300г', '1,5 кг муки', 'сметана — 2 пачки', 'вода'].map(window.__cub.parseManual));
+  assert.deepEqual(parsed.map(x => [x.qty, x.unit]), [[300, 'г'], [1500, 'г'], [2, 'пачки'], [0, '']]);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+const PARSED = [{ title: 'Шарлотка', dish: 'Выпечка', servings: 6, source: '', url: '', steps: [], ingredients: [ing('яблоко', 4, 'шт', 'Овощи и фрукты')] }];
+
+test('рецепт по ссылке: url_context, а если не поддерживается — поиск Google', async () => {
+  for (const urlCtx of [true, false]) {
+    const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
+      kind === 'json' ? ok(JSON.stringify(PARSED)) : kind === 'url_context' && !urlCtx ? fail(400, 'Tool url_context is not supported') : ok('Шарлотка…') });
+    await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button'); await idle(p);
+    assert.equal((await state(p)).results[0].title, 'Шарлотка');
+    assert.ok(p.calls.some(c => c.includes(urlCtx ? 'url_context→200' : 'google_search→200')), p.calls.join(', '));
+    assert.deepEqual(p.errs, []);
+    await p.close();
+  }
+});
+
+test('«Поделиться» с Android открывает разбор ссылки', async () => {
+  const p = await open({ data: { recipes: [], view: 'list', settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…'),
+    url: APP + '?title=Шарлотка&text=' + encodeURIComponent('Смотри рецепт https://eda.ru/sharlotka-123') });
+  await idle(p);
+  assert.equal((await state(p)).results[0].title, 'Шарлотка');
+  assert.ok(!p.url().includes('?'), 'параметры убраны из адреса');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
