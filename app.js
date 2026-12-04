@@ -5,6 +5,7 @@ const CATS = ['Овощи и фрукты', 'Мясо и рыба', 'Молоч�
   'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
 const UNITS = ['г', 'мл', 'шт', 'по вкусу'];
 const LS_KEY = 'cub.v1';
+const VERSION = 3;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -52,7 +53,7 @@ function load() {
   return blank();
 }
 let S = load();
-if (S.settings.model === 'gemini-flash-latest') S.settings.model = ''; // старое значение по умолчанию → авто
+if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(S.settings.model)) S.settings.model = ''; // старые значения → авто
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch (e) { toast('Не удалось сохранить: ' + e.message); }
@@ -121,11 +122,47 @@ function cleanRecipe(r) {
 }
 
 // ---------- Gemini ----------
+// Список моделей берём у Google (он меняется: старые модели отключают, новые добавляют).
 // Модели пробуются по очереди: если у одной кончился лимит или она перегружена — берём следующую.
-// Поиск Google на бесплатном тарифе есть у моделей 2.5, поэтому они первые.
-const SEARCH_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
-const JSON_MODELS = ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest'];
-const chain = list => [...new Set([S.settings.model, ...list].filter(Boolean))];
+// Модель, которая сработала в прошлый раз, пробуется первой.
+const FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+const NOT_TEXT = /tts|image|live|audio|embed|thinking|exp|vision|8b|computer|robotics|native|learnlm/i;
+function rankModels(names, kind) {
+  const ver = n => { const m = n.match(/^gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const group = n => {
+    const lite = /lite/.test(n), preview = /preview/.test(n);
+    return (kind === 'json' ? (lite ? 0 : 4) : (lite ? 4 : 0)) + (preview ? 2 : 0);
+  };
+  return names.filter(n => /^gemini-/.test(n) && /flash/.test(n) && !NOT_TEXT.test(n))
+    .sort((a, b) => group(a) - group(b) || ver(b) - ver(a) || a.localeCompare(b));
+}
+async function availableModels(force) {
+  const c = S.modelCache;
+  if (!force && c && Date.now() - c.at < 864e5 && c.list.length) return c.list;
+  let r;
+  try { r = await request(`${API}?pageSize=1000&key=${encodeURIComponent(needKey())}`); }
+  catch (e) { if (force) throw e; return c ? c.list : null; }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new GemErr(r.status, j.error && j.error.message);
+    if (e.fatal || force) throw e;
+    return c ? c.list : null;
+  }
+  const list = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace('models/', ''));
+  S.modelCache = { at: Date.now(), list };
+  save();
+  return list;
+}
+async function modelChain(kind) {
+  const all = await availableModels();
+  const ranked = all ? rankModels(all, kind) : [];
+  const known = ranked.length > 0;
+  const good = S.okModel && S.okModel[kind];
+  const chain = [...new Set([S.settings.model, good, ...(known ? ranked : FALLBACK_MODELS)].filter(Boolean))];
+  // сохранённая удачная модель могла исчезнуть — тогда пропускаем её
+  return chain.filter(m => m === S.settings.model || !known || all.includes(m)).slice(0, 6);
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 let lastModel = '';
@@ -137,7 +174,7 @@ function explain(status, msg) {
   if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
     return 'Ключ Gemini не подходит. Проверьте его в настройках.';
   if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
-  if (status === 404) return 'Модель не найдена. Очистите поле «Модель» в настройках.';
+  if (status === 404) return 'Ни одна из моделей Gemini не найдена. Нажмите «Проверить ключ» в настройках и очистите поле «Модель».';
   if (status === 503 || status === 500) return 'Серверы Gemini сейчас перегружены (все модели). Попробуйте через пару минут.';
   if (status === -1) return 'Gemini вернул пустой ответ. Попробуйте переформулировать запрос.';
   return `Ошибка Gemini (${status}).`;
@@ -166,12 +203,18 @@ async function callModel(model, body) {
   if (!text) throw new GemErr(-1, c && c.finishReason);
   return text;
 }
-async function gemini(body, models = JSON_MODELS) {
+async function gemini(body, kind = 'json') {
   needKey();
   let last;
-  for (const m of chain(models)) {
+  const chain = await modelChain(kind);
+  for (const m of chain) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      try { const t = await callModel(m, body); lastModel = m; return t; }
+      try {
+        const t = await callModel(m, body);
+        lastModel = m;
+        S.okModel = { ...(S.okModel || {}), [kind]: m };
+        return t;
+      }
       catch (e) {
         if (!(e instanceof GemErr) || e.fatal) throw e;
         if (!last || last.status === -1 || e.status === 429) last = e;
@@ -196,7 +239,7 @@ async function toJson(task) {
   const out = await gemini({
     ...user(task + '\n' + RULES),
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
-  }, JSON_MODELS);
+  }, 'json');
   let arr;
   try { arr = JSON.parse(out); } catch (e) { throw new Error('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'); }
   if (!Array.isArray(arr)) arr = [arr];
@@ -221,7 +264,7 @@ async function findRecipes(q) {
 Для каждого рецепта напиши: название; сайт-источник и прямую ссылку на страницу рецепта; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; короткие шаги приготовления.
 Пиши по-русски. Бери рецепты с реальных сайтов, ничего не придумывай.`),
       tools: [{ google_search: {} }],
-    }, SEARCH_MODELS);
+    }, 'search');
   } catch (e) {
     if (!(e instanceof GemErr) || e.fatal) throw e;
   }
@@ -400,8 +443,10 @@ ${html}
 <p class="hint">Бесплатно: откройте <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, войдите Google-аккаунтом, нажмите «Create API key» и вставьте ключ сюда. Ключ хранится только на этом телефоне. Из России сайт и поиск работают через VPN.</p>
 <label class="f" for="model">Модель (необязательно)</label>
 <input id="model" type="text" list="models" autocapitalize="off" spellcheck="false" placeholder="авто" value="${esc(S.settings.model)}">
-<datalist id="models">${SEARCH_MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
-<p class="hint">Оставьте пустым: приложение само выберет модель и переключится на другую, если у одной кончится лимит или она перегружена. Порядок: ${SEARCH_MODELS.join(', ')}.</p>
+<datalist id="models">${(S.modelCache ? rankModels(S.modelCache.list, 'search') : []).map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+<p class="hint">Оставьте пустым: приложение само берёт доступные модели у Google и переключается на другую, если у одной кончился лимит или она перегружена.${
+  S.modelCache ? ` Доступны: ${esc(rankModels(S.modelCache.list, 'search').join(', ') || 'нет')}.` : ''}${
+  S.okModel && S.okModel.search ? ` Последний удачный поиск: ${esc(S.okModel.search)}.` : ''}</p>
 <div class="row">
   <button class="btn primary" data-act="savesettings">Сохранить</button>
   <button class="btn" data-act="testkey" ${busy ? 'disabled' : ''}>Проверить ключ</button>
@@ -410,7 +455,8 @@ ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
 ${errBox()}
 <label class="f">Данные</label>
 <p class="hint">Рецептов: ${S.recipes.length}. Всё хранится в памяти этого телефона.</p>
-<button class="btn danger" data-act="wipe">Удалить все данные</button>`;
+<button class="btn danger" data-act="wipe">Удалить все данные</button>
+<p class="hint">Версия приложения: ${VERSION}</p>`;
   },
 };
 
@@ -519,14 +565,10 @@ const ACTS = {
     S.settings.model = $('#model').value.trim();
     run('Проверяю ключ…', async () => {
       // список моделей не тратит лимит запросов
-      const r = await request(`${API}?pageSize=1000&key=${encodeURIComponent(needKey())}`);
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new GemErr(r.status, j.error && j.error.message);
-      const have = new Set((j.models || []).map(m => m.name.replace('models/', '')));
-      const ok = SEARCH_MODELS.filter(m => have.has(m));
-      if (S.settings.model && !have.has(S.settings.model)) throw new Error(`Ключ работает, но модели «${S.settings.model}» нет. Очистите поле «Модель».`);
+      const list = await availableModels(true);
+      if (S.settings.model && !list.includes(S.settings.model)) throw new Error(`Ключ работает, но модели «${S.settings.model}» у Google больше нет. Очистите поле «Модель».`);
       save();
-      toast(ok.length ? `Ключ работает. Модели: ${ok.join(', ')}` : 'Ключ работает');
+      toast('Ключ работает');
     });
   },
   wipe() {
@@ -563,7 +605,14 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.c
 render();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(reg => { reg.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); })
+    .catch(() => {});
 }
 
 // для тестов

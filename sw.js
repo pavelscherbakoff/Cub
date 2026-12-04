@@ -1,11 +1,13 @@
 // Файлы приложения хранятся на телефоне и работают без интернета.
-// Обновления подтягиваются в фоне и появляются при следующем запуске.
-const CACHE = 'cub-v2';
+// При наличии сети всегда берётся свежая версия с сервера (если сервер отвечает быстрее 4 секунд).
+const CACHE = 'cub-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -15,9 +17,15 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(async c => {
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    const net = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
+    const timeout = new Promise(res => setTimeout(res, 4000));
+    try {
+      const r = await Promise.race([net, timeout]);
+      if (r) return r;
+    } catch (err) { /* нет сети */ }
     const hit = await c.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
     return hit || net;
-  }));
+  })());
 });
