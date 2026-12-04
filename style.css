@@ -39,14 +39,16 @@
 }
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%;background:var(--bg)}
-body{margin:0;min-height:100dvh;color:var(--ink);
-  background:
-    radial-gradient(120% 60% at 110% -10%,color-mix(in srgb,var(--soft) 80%,transparent) 0,transparent 60%),
-    radial-gradient(90% 50% at -20% 110%,color-mix(in srgb,var(--amber-soft) 70%,transparent) 0,transparent 60%),
-    linear-gradient(180deg,var(--bg) 0%,var(--bg-2) 100%) fixed;
+body{margin:0;min-height:100dvh;color:var(--ink);background:var(--bg);
   font:15px/1.45 "Golos Text",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
   overflow-x:clip;-webkit-tap-highlight-color:transparent}
+/* Фон — отдельный неподвижный слой: при прокрутке не перерисовывается (background-attachment:fixed тормозит) */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(120% 60% at 110% -10%,color-mix(in srgb,var(--soft) 80%,transparent) 0,transparent 60%),
+    radial-gradient(90% 50% at -20% 110%,color-mix(in srgb,var(--amber-soft) 70%,transparent) 0,transparent 60%),
+    linear-gradient(180deg,var(--bg) 0%,var(--bg-2) 100%)}
 button,input,textarea,select{font:inherit;color:inherit}
 a{color:var(--accent-2)}
 
@@ -68,7 +70,7 @@ main.in-r{animation:in-r .22s ease-out}
 
 /* Нижняя навигация: матовое стекло, активная вкладка — «пилюля» за значком */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
-  background:color-mix(in srgb,var(--card) 82%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+  background:color-mix(in srgb,var(--card) 96%,var(--bg));
   border-top:1px solid var(--line);padding:0 4px env(safe-area-inset-bottom);box-shadow:0 -8px 24px -18px rgba(46,36,16,.35)}
 .tabs button{border:0;background:none;padding:7px 0 6px;display:flex;flex-direction:column;align-items:center;
   gap:3px;font-size:11px;white-space:nowrap;color:var(--muted);cursor:pointer;min-height:58px}
@@ -147,7 +149,7 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
 .suggest{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .sticky{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));margin-top:16px;z-index:3;
   padding:8px;margin-left:-8px;margin-right:-8px;border-radius:18px;
-  background:color-mix(in srgb,var(--card) 70%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  background:color-mix(in srgb,var(--card) 92%,var(--bg));
   box-shadow:var(--sh-2)}
 .sticky.row{margin-top:16px}
 
@@ -195,8 +197,8 @@ dialog[open]{animation:pop .2s ease-out}
 
 /* Уведомление (может быть с кнопкой «Вернуть») */
 #toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translate(-50%,8px);
-  display:flex;align-items:center;gap:12px;background:color-mix(in srgb,#1a2029 92%,transparent);color:#fff;
-  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding:10px 16px;border-radius:14px;font-size:15px;
+  display:flex;align-items:center;gap:12px;background:#1d242d;color:#fff;
+  padding:10px 16px;border-radius:14px;font-size:15px;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;z-index:30;box-shadow:0 10px 30px -10px rgba(0,0,0,.5)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.act{pointer-events:auto}
