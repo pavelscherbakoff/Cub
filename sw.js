@@ -1,7 +1,7 @@
 // Файлы приложения хранятся на телефоне и работают без интернета.
 // При наличии сети всегда берётся свежая версия с сервера (если сервер отвечает быстрее 4 секунд).
-const CACHE = 'cub-v9';
-const FILES = ['./', 'index.html', 'style.css', 'ingredients.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'cub-v10';
+const FILES = ['./', 'index.html', 'style.css', 'ingredients.js', 'app.js', 'gestures.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

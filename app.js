@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 2; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 9;
+const VERSION = 10;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -93,9 +93,19 @@ const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 &
 const portions = n => `${n} ${plural(n, 'порция', 'порции', 'порций')}`;
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 let toastT;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+// undo — необязательная функция для кнопки «Вернуть»
+function toast(msg, undo) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.toggle('act', !!undo);
+  if (undo) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Вернуть';
+    b.onclick = () => { t.classList.remove('show', 'act'); undo(); };
+    t.append(b);
+  }
+  t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), undo ? 5000 : 2600);
 }
 
 // Единицы: всё сводим к г / мл / шт (на случай, если AI вернёт что-то другое)
@@ -799,7 +809,7 @@ ${seg}
   ${L.dishes.length ? `<div class="meta"><span>Для: ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>` : ''}
   <div class="progress"><i style="width:${buy.length ? Math.round(done / buy.length * 100) : 100}%"></i></div>
   <div class="meta"><span>Куплено ${done} из ${buy.length}</span>${home.length ? `<span>есть дома: ${home.length}</span>` : ''}</div>
-  <p class="hint" style="margin-bottom:0">Домик — продукт или его часть уже есть дома. Крестик — удалить добавленное вами.</p>
+  <p class="hint" style="margin-bottom:0">Свайп вправо — куплено, влево — удалить или «есть дома». Долгое нажатие — все действия.</p>
 </div>
 ${html || '<div class="empty"><b>Всё есть дома</b>Покупать ничего не нужно.</div>'}
 ${home.length ? `<details class="card"><summary>Есть дома, не покупать (${home.length})</summary>
@@ -830,8 +840,8 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 ${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}
 ${errBox()}
 <label class="f">Категории «Без рецептов»</label>
-<p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить.</p>
-<div class="group">${S.staples.cats.map(c => `<div class="strow"><div class="stname"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
+<p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
+<div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="Переместить «${esc(c.name)}»: перетащите или стрелки вверх/вниз"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
   <label class="sw"><input type="checkbox" data-catcount="${esc(c.id)}"${c.count ? ' checked' : ''}> по кол-ву</label>
   <button class="home-btn" data-act="catdel" data-id="${esc(c.id)}" aria-label="Удалить категорию ${esc(c.name)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>
 <div class="row"><input id="ncn" type="text" autocomplete="off" placeholder="Своя категория: Аптека, Дача…" aria-label="Название новой категории" style="flex:1 1 180px">
@@ -854,7 +864,11 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v));
   $('#main').innerHTML = VIEWS[v]();
 }
-function go(v) { S.view = v; err = ''; errRaw = ''; save(); render(); window.scrollTo(0, 0); }
+function go(v) {
+  const from = S.view;
+  S.view = v; err = ''; errRaw = ''; save(); render(); window.scrollTo(0, 0);
+  if (window.CubUI) CubUI.onGo(from, v);
+}
 
 function openRecipe(id) {
   const r = S.recipes.find(x => x.id === id);
@@ -1165,6 +1179,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     .catch(() => {});
 }
 
+// для жестов (gestures.js): только то, что нужно интерфейсу
+window.CubApp = { ACTS, go, render, save, toast, esc, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
 window.__cub = { addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
 }
