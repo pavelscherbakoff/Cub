@@ -72,6 +72,19 @@ test('миграция 1 → 2: категории блюд и устаревш�
   await p.close();
 });
 
+test('миграция 2 → 3: рецепт без категории получает её и виден в «Меню» и «Моих рецептах»', async () => {
+  const p = await open({ data: read('data-2-nodish.json') });
+  const s = await state(p);
+  assert.equal(s.recipes.find(r => r.id === 'r1').dish, 'Супы');
+  assert.deepEqual(s.results.map(r => r.dish), ['Супы', 'Супы']);
+  for (const v of ['menu', 'recipes']) {
+    await go(p, v);
+    assert.ok((await p.$$eval('main .item b', x => x.map(e => e.textContent))).includes('Солянка мясная'), v);
+  }
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
 test('после «Удалить всё» данные в текущем формате', async () => {
   const p = await open({ data: read(`data-2.json`) });
   await go(p, 'settings');

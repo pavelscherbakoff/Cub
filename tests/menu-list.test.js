@@ -25,6 +25,21 @@ test('категории блюд угадываются, «Предложить
   await p.close();
 });
 
+test('рецепт без категории из старых результатов поиска сохраняется в категорию и виден в меню', async () => {
+  const old = { id: 'r1', title: 'Солянка', servings: 4, steps: [], ingredients: [ing('говядина', 500, 'г', 'Мясо и рыба')] };
+  const p = await open({ data: { dataVersion: 3, recipes: [], results: [old], view: 'search', settings: { key: 'x' } } });
+  await p.click('[data-act=save]');
+  assert.equal((await state(p)).recipes[0].dish, 'Супы');
+  await go(p, 'menu');
+  assert.deepEqual(await p.$$eval('main .item b', x => x.map(e => e.textContent)), ['Солянка']);
+  // даже если категория всё-таки неизвестна — рецепт виден в «Другое»
+  await p.evaluate(() => { window.__cub.state.recipes[0].dish = 'Что-то'; });
+  await go(p, 'recipes');
+  assert.deepEqual(await p.$$eval('main .item b', x => x.map(e => e.textContent)), ['Солянка']);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
 const BORSCH = recipe('a', 'Борщ', 'Супы', 4, [ing('свёкла', 2, 'шт', 'Овощи и фрукты'), ing('лук репчатый', 1, 'шт', 'Овощи и фрукты'),
   ing('картофель', 400, 'г', 'Овощи и фрукты'), ing('сметана 20%', 100, 'г', 'Молочное и яйца'), ing('соль', 0, 'по вкусу', 'Специи и соусы'),
   ing('зубчик чеснока', 2, 'шт', 'Овощи и фрукты')]);

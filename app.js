@@ -22,8 +22,8 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const DATA_VERSION = 2; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 15;
+const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
+const VERSION = 16;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -393,6 +393,11 @@ const MIGRATIONS = {
     for (const r of d.recipes) if (!DISHES.includes(r.dish)) r.dish = guessDish(r.title);
     if (/^gemini-(flash-latest|2\.5-flash(-lite)?)$/.test(d.settings.model)) d.settings.model = ''; // старые значения → авто
   },
+  // 2 → 3: в версиях приложения 9–15 рецепт, сохранённый из старых результатов поиска, мог остаться без категории
+  // и не показывался ни в «Меню», ни в «Моих рецептах»
+  3(d) {
+    for (const r of [...d.recipes, ...(d.results || [])]) if (!DISHES.includes(r.dish)) r.dish = guessDish(String(r.title || ''));
+  },
 };
 function migrate() {
   const from = Number(S.dataVersion) || 1;
@@ -655,7 +660,9 @@ function suggest() {
     for (const { r } of pool.slice(0, n)) S.menu[r.id] = r.servings;
   }
 }
-const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => r.dish === c)]).filter(([, l]) => l.length);
+// рецепт с неизвестной категорией не теряется, а попадает в «Другое»
+const dishOf = r => DISHES.includes(r.dish) ? r.dish : 'Другое';
+const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Без рецептов', list: 'Покупки', settings: 'Настройки' };
@@ -981,7 +988,10 @@ async function run(label, fn) {
 const ACTS = {
   save(id) {
     const r = S.results.find(x => x.id === id);
-    if (r && !isSaved(r)) { S.recipes.unshift({ ...r, added: Date.now() }); save(); render(); toast('Рецепт сохранён'); }
+    if (r && !isSaved(r)) {
+      S.recipes.unshift({ ...r, dish: DISHES.includes(r.dish) ? r.dish : guessDish(String(r.title || '')), added: Date.now() });
+      save(); render(); toast('Рецепт сохранён');
+    }
   },
   parse() {
     const t = $('#pt').value.trim();
