@@ -50,3 +50,5 @@
 ## Тесты
 
 `npm test` запускает проверки в браузере (Playwright, Chromium) с заглушкой Gemini, а также проверку синонимов и проверку совместимости со старыми данными. Подробности — в `CLAUDE.md`.
+
+Шрифт: [Golos Text](https://github.com/googlefonts/golos-text), лицензия SIL Open Font License 1.1 (`fonts/OFL.txt`).
