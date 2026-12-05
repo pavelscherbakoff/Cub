@@ -258,6 +258,11 @@ dialog[open]{animation:pop .2s ease-out}
 .acc.open .acc-h{position:sticky;top:var(--top-h,64px);z-index:2;border-bottom:1px solid var(--line-2);box-shadow:0 6px 10px -10px rgba(0,0,0,.35)}
 .acc.open .acc-h .chev{transform:rotate(90deg)}
 .acc-b .strow:last-child{border-radius:0 0 var(--r) var(--r)}
+/* продукты раскрытой категории — на чуть другом фоне, чтобы не сливались с заголовками категорий */
+.acc-b{background:var(--card-2);border-radius:0 0 var(--r) var(--r)}
+.acc-b .strow{background:var(--card-2)}
+.acc-b .strow.sel{background:linear-gradient(90deg,color-mix(in srgb,var(--soft) 90%,var(--card-2)),var(--card-2))}
+.acc.open+.acc{border-top-color:var(--line)}
 .gh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 4px}
 .gh h2.cat{margin-left:0}
 .gh span{font-size:12px;color:var(--muted)}
