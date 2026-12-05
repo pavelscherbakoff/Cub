@@ -149,7 +149,7 @@ test('ссылка не открывается (Gemini молчит) — не в
   await p.waitForTimeout(300);
   assert.ok(await inView(p, '#dlg .busy'), 'индикатор на экране');
   await idle(p);
-  assert.deepEqual(await p.evaluate(() => window.__steps), ['Открываю страницу через Google…', 'Открываю страницу с рецептом…', 'Страница не открылась за 10 секунд — открываю её через Google…', 'Страница не открылась напрямую — ищу её через Google…', 'Рецепт найден — разбираю ингредиенты…']);
+  assert.deepEqual(await p.evaluate(() => window.__steps), ['Открываю страницу…', 'Открываю страницу с рецептом…', 'Страница не открылась напрямую — ищу её через Google…', 'Рецепт найден — разбираю ингредиенты…']);
   assert.deepEqual((await added(p)).map(r => r.title), ['Шарлотка']);
   assert.equal((await state(p)).results.length, 6, 'результаты поиска не тронуты');
   assert.ok(p.calls.some(c => c.includes('url_context→hang')) && p.calls.some(c => c.includes('google_search→200')), p.calls.join(', '));
@@ -168,7 +168,7 @@ test('Gemini не отвечает совсем — понятная ошибк�
   await pasteUrl(p, 'https://eda.ru/recepty/123');
   await idle(p);
   assert.match(await p.textContent('#dlg .err'), /Не удалось прочитать рецепт по этой ссылке/);
-  assert.match(await p.textContent('#dlg .err details'), /Открыть с телефона через Google Переводчик: не открылась[\s\S]*Открыть страницу: нет ответа[\s\S]*Открыть через Google Переводчик: нет ответа[\s\S]*Найти страницу через Google: нет ответа[\s\S]*Найти рецепт по названию: нет ответа/, 'в подробностях видно, что пробовали');
+  assert.match(await p.textContent('#dlg .err details'), /Открыть с телефона: сайт не дал открыть[\s\S]*Открыть страницу: нет ответа[\s\S]*Найти страницу через Google: нет ответа[\s\S]*Найти рецепт по названию: нет ответа/, 'в подробностях видно, что пробовали');
   assert.equal(await p.$$eval('.err', x => x.length), 1);
   assert.ok(await p.$eval('[data-act=addparse]', b => !b.disabled));
   assert.deepEqual(p.errs, []);
@@ -176,12 +176,11 @@ test('Gemini не отвечает совсем — понятная ошибк�
 });
 
 const MN = 'https://menunedeli.ru/recipe/klassicheskij-recept-pelmenej/';
-const MN_PROXY = 'https://menunedeli-ru.translate.goog/recipe/klassicheskij-recept-pelmenej/?_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru';
 // cors=false — браузер не отдаёт ответ странице (для fetch это та же ошибка сети)
 const serve = (p, url, html, cors = true) => p.route(u => u.href === url, r => cors ? r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
   headers: { 'access-control-allow-origin': '*' }, body: html }) : r.abort());
 
-test('телефон сам открывает страницу через Google Переводчик: рецепт из разметки, один запрос к Gemini', async () => {
+test('сайт разрешает открыть страницу с телефона: рецепт из разметки, один запрос к Gemini', async () => {
   const LD = { '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage' }, { '@type': 'Recipe', name: 'Пельмени классические', recipeYield: '6 порций',
     recipeIngredient: ['Мука — 500 г', 'Фарш свино-говяжий — 600 г'],
     recipeInstructions: [{ '@type': 'HowToSection', itemListElement: [{ '@type': 'HowToStep', text: 'Замесить тесто.' }, { '@type': 'HowToStep', text: 'Слепить пельмени.' }] }] }] };
@@ -190,7 +189,7 @@ test('телефон сам открывает страницу через Googl
     prompt = t;
     return kind === 'json' ? ok(JSON.stringify([{ ...PARSED[0], title: 'Пельмени классические', url: '' }])) : HANG;
   } });
-  await serve(p, MN_PROXY, `<html><body><nav>Меню сайта</nav><script type="application/ld+json">${JSON.stringify(LD)}</script><p>Реклама</p></body></html>`);
+  await serve(p, MN, `<html><body><nav>Меню сайта</nav><script type="application/ld+json">${JSON.stringify(LD)}</script><p>Реклама</p></body></html>`);
   await pasteUrl(p, MN);
   await idle(p);
   assert.deepEqual(p.calls.filter(c => c !== 'list').map(c => c.replace(/^[^/]+\//, '')), ['json→200'], 'Gemini только разбирает текст: ' + p.calls.join(', '));
@@ -202,14 +201,14 @@ test('телефон сам открывает страницу через Googl
   await p.close();
 });
 
-test('без разметки — видимый текст страницы; Переводчик не пускает (CORS) — дальше пробует Gemini', async () => {
+test('без разметки — видимый текст страницы; сайт не пускает (CORS) — дальше пробует Gemini', async () => {
   let prompt = '';
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt: t }) => {
     if (kind === 'json') prompt = t;
     return kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…');
   } });
   const body = 'Шарлотка с яблоками. Ингредиенты: яблоки 4 шт, мука 1 стакан, сахар 1 стакан, яйца 4 шт. ' + 'Приготовление: взбить яйца с сахаром. '.repeat(5);
-  await serve(p, MN_PROXY, `<html><body><header>Шапка</header><article>${body}</article><script>var x = 1;</script></body></html>`);
+  await serve(p, MN, `<html><body><header>Шапка</header><article>${body}</article><script>var x = 1;</script></body></html>`);
   await pasteUrl(p, MN);
   await idle(p);
   assert.ok(prompt.includes('Шарлотка с яблоками'), 'текст статьи');
@@ -218,7 +217,7 @@ test('без разметки — видимый текст страницы; П
   await p.close();
 
   const q = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…') });
-  await serve(q, MN_PROXY, `<article>${body}</article>`, false);
+  await serve(q, MN, `<article>${body}</article>`, false);
   await pasteUrl(q, MN);
   await idle(q);
   assert.ok(q.calls.some(c => c.includes('url_context→200')), q.calls.join(', '));
@@ -227,27 +226,21 @@ test('без разметки — видимый текст страницы; П
   await q.close();
 });
 
-test('страница не открылась за 10 с — читаем её через прокси Google (translate.goog), ссылка остаётся исходной', async () => {
+test('Google Переводчик как прокси не используется: ни телефон, ни Gemini не открывают *.translate.goog', async () => {
   const URL_ = 'https://menunedeli.ru/recipe/klassicheskij-recept-pelmenej/?a=1';
-  const opened = [];
+  const prompts = [], hosts = [];
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => {
+    prompts.push(prompt);
     if (kind === 'json') return ok(JSON.stringify([{ ...PARSED[0], title: 'Пельмени классические', url: '' }]));
-    if (kind !== 'url_context') return ok('РЕЦЕПТА НЕТ');
-    const proxied = /translate\.goog/.test(prompt);
-    opened.push(proxied ? 'proxy' : 'direct');
-    return proxied ? ok('Пельмени классические…') : HANG;
+    return kind === 'url_context' ? HANG : ok('Пельмени классические…');
   } });
+  p.on('request', r => hosts.push(new URL(r.url()).hostname));
   await pasteUrl(p, URL_);
   await idle(p);
-  assert.deepEqual(opened, ['direct', 'proxy']);
+  assert.ok(!hosts.some(h => h.endsWith('translate.goog')), hosts.join(', '));
+  assert.ok(!prompts.some(t => /translate\.goog|Переводчик/.test(t)));
   const r = (await added(p))[0];
-  assert.equal(r.title, 'Пельмени классические');
-  assert.equal(r.url, URL_, 'ссылка — на исходную страницу, не на прокси');
-  assert.equal(r.source, 'menunedeli.ru');
-  assert.match(await p.textContent('#dlg'), /Прочитано по ссылке/);
-  // адрес прокси собран правильно
-  assert.equal(await p.evaluate(u => window.__cub.googleProxy(u), 'https://my-site.example.ru/r/1?x=2'),
-    'https://my--site-example-ru.translate.goog/r/1?x=2&_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru');
+  assert.deepEqual([r.title, r.url, r.source], ['Пельмени классические', URL_, 'menunedeli.ru']);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

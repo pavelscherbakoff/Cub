@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 43;
+const VERSION = 44;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -323,8 +323,8 @@ function needKey() {
 }
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
-// url — первая попытка открыть страницу: не открылась за 10 с — пробуем через прокси Google (proxy)
-const LIMIT_MS = { json: 45000, search: 60000, url: 10000, proxy: 40000, page: 12000 };
+// url — Gemini открывает страницу: не открылась за 10 с — ищем её через поиск Google
+const LIMIT_MS = { json: 45000, search: 60000, url: 10000, page: 12000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Отменено'); } }
@@ -417,7 +417,7 @@ ${text}
 // Рецепт по ссылке: Gemini открывает страницу (url_context), а если не может — ищет её через Google
 const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
 const NO_RECIPE = 'РЕЦЕПТА НЕТ';
-// Страница, скачанная самим телефоном (напрямую сайты обычно не дают — CORS; через Google Переводчик — часто).
+// Страница, скачанная самим телефоном. Получается, только если сайт это разрешает (CORS); иначе — сразу дальше.
 // Возвращает текст рецепта: из разметки schema.org Recipe, а если её нет — видимый текст страницы.
 async function fetchPage(url) {
   const ctl = new AbortController(), outer = runCtl;
@@ -453,18 +453,6 @@ function pageText(html) {
   const main = doc.querySelector('[itemtype*="Recipe"], article, main') || doc.body;
   return main ? main.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 20000) : '';
 }
-// Та же страница через Google Переводчик (*.translate.goog): её скачивает сервер Google, а не сервер Gemini,
-// поэтому она часто открывается, когда сайт не пускает Gemini. Хост: точки → «-», «-» → «--».
-function googleProxy(url) {
-  try {
-    const u = new URL(url);
-    if (!/^https?:$/.test(u.protocol) || u.hostname.endsWith('.translate.goog')) return '';
-    const host = u.hostname.replace(/-/g, '--').replace(/\./g, '-') + '.translate.goog';
-    const q = new URLSearchParams(u.search);
-    for (const [k, v] of [['_x_tr_sl', 'auto'], ['_x_tr_tl', 'ru'], ['_x_tr_hl', 'ru']]) q.set(k, v);
-    return `https://${host}${u.pathname}?${q}`;
-  } catch (e) { return ''; }
-}
 async function importUrl(url) {
   const ask = how => `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
   const log = [];
@@ -486,11 +474,12 @@ async function importUrl(url) {
     }
     return '';
   };
-  const host = hostOf(url), proxy = googleProxy(url);
-  // 1. Телефон сам скачивает страницу через Google Переводчик, Gemini только разбирает текст — один запрос
-  if (proxy) {
-    step('Открываю страницу через Google…');
-    const page = await fetchPage(proxy);
+  const host = hostOf(url);
+  // 1. Телефон сам скачивает страницу (если сайт разрешает), Gemini только разбирает текст — один запрос.
+  // Сторонние прокси (Google Переводчик и т. п.) не используем: это против их условий.
+  if (/^https?:\/\//i.test(url)) {
+    step('Открываю страницу…');
+    const page = await fetchPage(url);
     if (page.length > 80) {
       step('Страница открыта — разбираю ингредиенты…');
       try {
@@ -499,21 +488,16 @@ async function importUrl(url) {
           for (const r of res) { r.url = safeUrl(url); if (!r.source) r.source = host; }
           return { res, similar: false };
         }
-        log.push('Открыть с телефона через Google Переводчик: страница открылась, но рецепта в ней Gemini не нашёл');
+        log.push('Открыть с телефона: страница открылась, но рецепта в ней Gemini не нашёл');
       } catch (e) {
         if (!(e instanceof GemErr) || e.fatal || e.status === 429) throw e;
         log.push(`Разобрать страницу: ${e.status === 'timeout' ? 'нет ответа' : e.message}`);
       }
-    } else log.push('Открыть с телефона через Google Переводчик: ' + (page ? 'на странице почти нет текста' : 'не открылась'));
+    } else log.push('Открыть с телефона: ' + (page ? 'на странице почти нет текста' : 'сайт не дал открыть'));
   }
   // 2. Gemini открывает страницу сам
   step('Открываю страницу с рецептом…');
   let text = await attempt('Открыть страницу', ask('Открой страницу'), { url_context: {} }, 'url');
-  if (!text && proxy) {
-    step('Страница не открылась за 10 секунд — открываю её через Google…');
-    text = await attempt('Открыть через Google Переводчик', `Страница ${url} напрямую не открывается. Открой ту же страницу через Google Переводчик: ${proxy}
-Выпиши рецепт с неё полностью на русском: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`, { url_context: {} }, 'proxy');
-  }
   if (!text) {
     step('Страница не открылась напрямую — ищу её через Google…');
     text = await attempt('Найти страницу через Google', ask('Найди через поиск Google страницу'), { google_search: {} });
@@ -2108,5 +2092,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
-window.__cub = { get add() { return addSt; }, manualRecipe, backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
+window.__cub = { get add() { return addSt; }, manualRecipe, backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, get state() { return S; } };
 }
