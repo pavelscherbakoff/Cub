@@ -289,3 +289,11 @@ ol.diff li.add::marker{color:var(--accent)}
   *,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
   .spin{animation-duration:3s!important}
 }
+
+/* Настройки: одна страница, похожие настройки собраны в группы с заголовком */
+.setsec{margin:0 0 28px}
+.setsec+.setsec{padding-top:20px;border-top:1px solid var(--line)}
+.sethead{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.seticon{flex:none;width:34px;height:34px;border-radius:10px;background:var(--soft);display:grid;place-items:center;font-size:18px}
+.setsec>label.f:first-of-type{margin-top:12px}
+.setver{text-align:center}

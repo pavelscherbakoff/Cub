@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 28;
+const VERSION = 29;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1135,6 +1135,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 
   settings() {
     return `
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">✨</span>Gemini: поиск и AI</h2>
 <label class="f" for="key">Ключ Gemini</label>
 <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…" value="${esc(S.settings.key)}">
 <p class="hint">Бесплатно: откройте <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, войдите Google-аккаунтом, нажмите «Create API key» и вставьте ключ сюда. Ключ хранится только на этом телефоне. Из России сайт и поиск работают через VPN.</p>
@@ -1150,7 +1151,9 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 </div>
 ${busyBox()}
 ${errBox()}
-<label class="f">Категории «Без рецептов»</label>
+</section>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>Без рецептов</h2>
+<label class="f">Категории</label>
 <p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
 <div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="Переместить «${esc(c.name)}»: перетащите или стрелки вверх/вниз"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
   <label class="sw"><input type="checkbox" data-catcount="${esc(c.id)}"${c.count ? ' checked' : ''}> по кол-ву</label>
@@ -1158,16 +1161,22 @@ ${errBox()}
 <div class="row"><input id="ncn" type="text" autocomplete="off" placeholder="Своя категория: Аптека, Дача…" aria-label="Название новой категории" style="flex:1 1 180px">
   <select id="nck" aria-label="Тип категории" style="width:auto;flex:none"><option value="food">Еда</option><option value="home">Для дома</option></select>
   <button class="btn" data-act="catadd">Добавить</button></div>
+</section>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🏠</span>Список покупок</h2>
 <label class="f">Всегда есть дома</label>
 ${(S.pantry || []).length ? `<p class="hint">Эти продукты не попадают в список покупок. Нажмите, чтобы убрать.</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(cap(p.name))} ✕</button>`).join('')}</div>`
   : '<p class="hint">Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».</p>'}
-<label class="f">Данные</label>
+</section>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">💾</span>Данные и копии</h2>
 <p class="hint">Рецептов: ${S.recipes.length}. Всё хранится в памяти этого телефона.</p>
 <label class="f">Резервные копии</label>
 <p class="hint">Копия делается сама после каждого изменения и хранится на этом телефоне: последняя и по одной за каждый из 7 последних дней. Она спасает от ошибок и случайного удаления, но пропадёт вместе с данными, если очистить данные браузера или удалить приложение.</p>
 <div class="group" id="bklist"><p class="hint" style="padding:0 12px">Загрузка…</p></div>
+<label class="f">Удаление</label>
+<p class="hint">Удаляет рецепты, меню, список покупок и ключ с этого телефона. Перед удалением делается резервная копия.</p>
 <button class="btn danger" data-act="wipe">Удалить все данные</button>
-<p class="hint">Версия приложения: ${VERSION}</p>`;
+</section>
+<p class="hint setver">Версия приложения: ${VERSION}</p>`;
   },
 };
 
