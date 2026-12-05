@@ -150,7 +150,10 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
 .group .item.on{background:linear-gradient(90deg,color-mix(in srgb,var(--soft) 90%,var(--card)),var(--card))}
 .group .item.on::after{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent-2)}
 .item .chev{color:var(--muted);flex:none}
-.item .t{flex:1}
+.item .t{flex:1 1 100px;min-width:0;overflow-wrap:break-word}
+/* узкий экран, длинное название: порции переносятся под название, а не сжимают его */
+.item{flex-wrap:wrap}
+.item .step{margin-left:auto}
 .item .t b{display:block;font-weight:600}
 .item .t small{color:var(--muted);font-size:12.5px}
 .chk{width:30px;height:30px;border-radius:9px;border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);flex:none;display:grid;place-items:center;
@@ -175,6 +178,7 @@ input[type=checkbox]:focus-visible{outline:3px solid color-mix(in srgb,var(--tom
   background:color-mix(in srgb,var(--card) 92%,var(--bg));
   box-shadow:var(--sh-2)}
 .sticky.row{margin-top:16px}
+.sticky .btn{white-space:nowrap;padding:0 14px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* открыта клавиатура: нижнее меню и липкие кнопки не занимают и без того маленький экран */
 body.kb .tabs{display:none}
 body.kb .sticky{position:static}
@@ -190,7 +194,8 @@ h2.cat+.buy,:not(.buy)+.buy{border-top:1px solid var(--line-2);border-radius:var
 .buy:has(+ :not(.buy)),.buy:last-child{border-radius:0 0 var(--r) var(--r);box-shadow:var(--sh-1)}
 h2.cat+.buy:has(+ :not(.buy)),:not(.buy)+.buy:has(+ :not(.buy)),h2.cat+.buy:last-child{border-radius:var(--r)}
 .buy+.buy::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
-.buy .t{flex:1;font-weight:600}
+.buy .t{flex:1;min-width:0;font-weight:600;overflow-wrap:break-word}
+.buy .t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .buy .t small{font-weight:400}
 .buy .t small{display:block;color:var(--muted);font-size:12.5px}
 .buy .q{font-size:15px;color:var(--ink);font-weight:650}

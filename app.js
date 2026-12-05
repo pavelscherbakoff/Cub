@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 42;
+const VERSION = 43;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -949,6 +949,7 @@ function staplesList() {
     }).join('');
     if (html) return html;
     if (!ql) return '<div class="empty"><b>Пока ничего не выбрано</b>Откройте категорию в «Все» и отметьте, что купить.</div>';
+    if (stShow === 'picked') return '<div class="empty"><b>Среди выбранного не нашлось</b><button class="btn" data-act="stshow" data-k="all">Искать во всех</button></div>';
     return `<div class="empty"><b>Ничего не нашлось</b><button class="btn" data-act="stnew" data-name="${esc(stQ.trim())}">Добавить «${esc(stQ.trim())}»</button></div>`;
   }
   return blocks.map(([kind, title]) => {
@@ -1246,7 +1247,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
 <div class="item ${on ? 'on' : ''}" data-act="pick" data-id="${r.id}" role="checkbox" aria-checked="${on}" tabindex="0">
   <span class="chk"></span>
   <div class="t"><b>${esc(r.title)}</b><small>${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}</small></div>
-  ${on ? `<div class="step"><button data-act="serv" data-id="${r.id}" data-d="-1" aria-label="Меньше порций">−</button><span>${portions(S.menu[r.id])}</span><button data-act="serv" data-id="${r.id}" data-d="1" aria-label="Больше порций">+</button></div>` : ''}
+  ${on ? `<div class="step"><button data-act="serv" data-id="${r.id}" data-d="-1" aria-label="Меньше порций" ${S.menu[r.id] > 1 ? '' : 'disabled'}>−</button><span>${portions(S.menu[r.id])}</span><button data-act="serv" data-id="${r.id}" data-d="1" aria-label="Больше порций" ${S.menu[r.id] < 50 ? '' : 'disabled'}>+</button></div>` : ''}
 </div>`;
 }).join('') + '</div>').join('')}
 <div class="sticky row">
@@ -1451,15 +1452,26 @@ addEventListener('popstate', () => {
 
 // ---------- Новый рецепт: текст/ссылка (Gemini) или вручную ----------
 // Ручной ввод: продукты по строке — «Мука 250 г», «Яйца — 3», «1,5 кг картофеля», «Соль по вкусу»
+const FRAC = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
 const TASTE_RE = /[\s,—–-]*(по вкусу|для подачи|для жарки|по желанию|щепотка|щепотку)\s*$/i;
 function manualRecipe(m) {
   const lines = t => String(t || '').split('\n').map(s => s.replace(/^\s*(?:[-•*·—–]|\d+[.)])\s*/, '').trim()).filter(Boolean);
   const ingredients = lines(m.ings).map(l => {
-    const tm = l.match(TASTE_RE);
-    const base = (tm ? l.slice(0, tm.index) : l)
-      .replace(/(^|\s)(ст|ч)\.?\s*л\.?(?=\s|$)/gi, '$1$2л').replace(/(^|\s)стакан[а-я]*/gi, '$1стакан');
+    let line = l, lead = '';
+    const pm = line.match(/^(щепотк[аиу]|пучок|горсть)\s+/i); // «щепотка соли» → соль, щепотка
+    if (pm) { lead = pm[1].toLowerCase(); line = line.slice(pm[0].length); }
+    const tm = line.match(TASTE_RE);
+    const base = (tm ? line.slice(0, tm.index) : line)
+      .replace(/^([^:\d]+):\s*/, '$1 ')                                              // «Яйца: 3 шт»
+      .replace(/(\d+)?\s*([½¼¾⅓⅔])/g, (_, w, f) => ' ' + ((+w || 0) + FRAC[f]))        // «½ стакана», «1½»
+      .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => String(+a / +b))                  // «1/2»
+      .replace(/(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)/g, (_, a, b) =>        // «2–3» → 2,5
+        String((parseFloat(a.replace(',', '.')) + parseFloat(b.replace(',', '.'))) / 2))
+      .replace(/(\d)\s*зубч\S*/gi, '$1 шт')
+      .replace(/(^|\s)(ст|ч)\.?\s*л\.?(?=\s|$)/gi, '$1$2л').replace(/(^|\s)стакан[а-я]*/gi, '$1стакан')
+      .replace(/\s+/g, ' ').trim();
     const p = parseManual(base);
-    const note = tm && !/по вкусу/i.test(tm[1]) ? tm[1].toLowerCase() : '';
+    const note = lead || (tm && !/по вкусу/i.test(tm[1]) ? tm[1].toLowerCase() : '');
     return { name: p.name, qty: p.qty, unit: p.unit, note, cat: guessCat(p.name) };
   });
   const r = cleanRecipe({ title: m.title, dish: m.dish, servings: m.servings, ingredients, steps: lines(m.steps), source: '', url: '' });
@@ -1483,6 +1495,7 @@ function openAdd() {
   ${noKey ? `<div class="note">Чтобы разобрать текст или ссылку, нужен бесплатный ключ Gemini. <a href="#" data-act="addkey">Открыть настройки</a>. Без ключа рецепт можно ввести вручную.</div>` : ''}
   <p class="hint">Ссылка на страницу с рецептом или текст рецепта с сайта или из сообщения. На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
   <textarea id="at" placeholder="https://… или текст рецепта со списком ингредиентов">${esc(a.text)}</textarea>
+  ${busy && !mine ? '<p class="hint">Сейчас идёт поиск на вкладке «Поиск» — дождитесь его или отмените там.</p>' : ''}
   <div class="row"><button class="btn primary" data-act="addparse" ${busy || noKey ? 'disabled' : ''}>Разобрать</button><button class="btn" data-act="close">Закрыть</button></div>
   ${mine ? busyBox() + errBox() : ''}
   ${info}${results}`;
@@ -1801,6 +1814,8 @@ const ACTS = {
     const unit = c.count ? $('#su').value : '';
     const usual = c.count ? parseFloat(String($('#sq').value).replace(',', '.')) || 0 : 0;
     const it = id && S.staples.items.find(x => x.id === id);
+    const dup = S.staples.items.find(x => x !== it && x.name.trim().toLowerCase() === name.toLowerCase());
+    if (dup) { toast(`«${cap(dup.name)}» уже есть — в «${stCat(dup.cat).name}»`); return; }
     if (it) Object.assign(it, { name, cat, unit, usual });
     else S.staples.items.push({ id: uid(), name, cat, unit, usual, dept: '' });
     save(); $('#dlg').close(); render(); toast(it ? 'Сохранено' : 'Добавлено');
@@ -1892,7 +1907,11 @@ const ACTS = {
       save(); render();
     });
   },
-  untick() { S.list.items.forEach(i => { i.done = false; }); save(); render(); },
+  untick() {
+    const was = S.list.items.filter(i => i.done).map(i => i.id);
+    S.list.items.forEach(i => { i.done = false; }); save(); render();
+    toast('Отметки сняты', () => { for (const i of S.list.items) if (was.includes(i.id)) i.done = true; save(); render(); });
+  },
   async copy() {
     const t = listText();
     try { await navigator.clipboard.writeText(t); toast('Список скопирован'); }
@@ -1963,6 +1982,10 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button],[role=checkbox]')) { e.preventDefault(); e.target.click(); }
 });
+// Вставленный в поиск текст рецепта: длинный и с количествами продуктов («200 г», «2 шт», «1 стакан»).
+// Длинная просьба («ужин из курицы и риса, быстро…») — обычный поиск.
+const QTY_RE = /\d+(?:[.,]\d+)?\s*(?:г|гр|кг|мл|л|шт|ст\.?\s*л|ч\.?\s*л|стакан\S*)(?=[\s.,;:)]|$)/gi;
+const looksLikeRecipe = t => t.length >= 100 && (t.match(QTY_RE) || []).length >= 2;
 // Ссылка → читаем страницу; иначе разбираем как текст рецепта
 function parseInput(t, at = '') {
   const m = t.match(URL_RE);
@@ -1976,6 +1999,13 @@ function parseInput(t, at = '') {
   }
   return run('Разбираю рецепт…', async () => {
     const res = await structure(t);
+    if (!res.length && at !== 'add') { // из поиска: рецепта в тексте нет — ищем по нему, как по обычному запросу
+      step('Ищу рецепты в интернете… Обычно это 10–30 секунд.');
+      const f = await findRecipes(t);
+      if (!f.res.length) throw new Error('Ничего не нашлось. Попробуйте сформулировать иначе.');
+      S.results = f.res; S.resultsInfo = { web: f.web, model: f.model };
+      return;
+    }
     if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
     done(res, 'text');
   }, at);
@@ -2009,7 +2039,7 @@ document.addEventListener('submit', e => {
   if (!q) return;
   S.query = q;
   $('#q').blur();
-  if (URL_RE.test(q) || q.length >= 100) return parseInput(q); // ссылка или вставленный текст рецепта
+  if (URL_RE.test(q) || looksLikeRecipe(q)) return parseInput(q); // ссылка или вставленный текст рецепта
   busyAt = '';
   run('Ищу рецепты в интернете… Обычно это 10–30 секунд.', async () => {
     const { res, web, model } = await findRecipes(q);

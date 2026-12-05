@@ -130,3 +130,61 @@ test('крестик в «Покупках» удаляет с «Вернуть�
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+// ---- найдено свободным тестированием ----
+const okText = t => [200, { candidates: [{ content: { parts: [{ text: t }] } }] }];
+
+test('длинная просьба в поиске — это поиск, а не разбор рецепта; похожий на рецепт текст — разбор', async () => {
+  const p = await open({ data: { recipes: [], view: 'search', settings: { key: 'x' } },
+    gemini: ({ kind }) => kind === 'json' ? okText('[]') : okText('Курица с рисом…') });
+  await p.fill('#q', 'хочу что-нибудь на ужин из курицы и риса, чтобы было быстро, не больше получаса, и без молочных продуктов пожалуйста');
+  await p.click('#sf button'); await p.waitForFunction(() => !document.querySelector('.busy'));
+  assert.ok(p.calls.some(c => c.includes('google_search')), 'искали в интернете: ' + p.calls.join(', '));
+  assert.ok(!(await p.textContent('#main')).includes('В тексте не нашлось рецепта'));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('ручной ввод: диапазоны, дроби, «Яйца: 3», зубчики, «щепотка соли»', async () => {
+  const p = await open({ data: { recipes: [], view: 'recipes', settings: { key: '' } } });
+  const r = await p.evaluate(() => window.__cub.manualRecipe({ title: 'Т', ings: 'Мука 2-3 стакана\n½ стакана сахара\n1/2 ч. л. соды\nщепотка соли\nЯйца: 3 шт.\nЧеснок 2 зубчика\nСливки 1½ стакана' }).ingredients
+    .map(i => [i.name, Math.round(i.qty * 10) / 10, i.unit, i.note]));
+  assert.deepEqual(r, [['мука', 625, 'мл', ''], ['сахара', 125, 'мл', ''], ['соды', 2.5, 'мл', ''], ['соли', 0, 'по вкусу', 'щепотка'],
+    ['яйца', 3, 'шт', ''], ['чеснок', 2, 'шт', ''], ['сливки', 375, 'мл', '']]);
+  await p.close();
+});
+
+test('«Продукты»: своя позиция с уже существующим названием не дублируется; в «Выбрано» поиск предлагает искать во всех', async () => {
+  const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
+  await p.click('[data-act=stnew]'); await p.fill('#sn', 'молоко'); await p.click('[data-act=stsave]');
+  assert.equal((await state(p)).staples.items.filter(i => i.name.toLowerCase() === 'молоко').length, 1);
+  assert.match(await p.textContent('#toast'), /«Молоко» уже есть — в «Молочное и яйца»/);
+  assert.equal(await p.$eval('#dlg', d => d.open), true, 'окно не закрылось — можно поправить название');
+  await p.click('#dlg [data-act=close]');
+  await p.click('[data-act=stshow][data-k=picked]');
+  await p.fill('#stq', 'мол');
+  assert.match(await p.textContent('#stl'), /Среди выбранного не нашлось/);
+  await p.click('#stl [data-act=stshow][data-k=all]');
+  assert.match(await p.textContent('#stl'), /Молоко/);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('порции: «−» неактивна на 1; «Снять отметки» — с «Вернуть»; узкий экран: длинное название не под кнопками', async () => {
+  const LONG = 'Запечённая утка по-пекински с яблоками, черносливом и апельсиновым соусом в духовке';
+  const p = await open({ data: { recipes: [recipe('a', LONG, 'Птица', 4, [ing('утка', 1, 'шт', 'Мясо и рыба')])], menu: { a: 1 }, view: 'menu', settings: { key: 'x' } } });
+  assert.equal(await p.$eval('[data-act=serv][data-d="-1"]', b => b.disabled), true);
+  await p.setViewportSize({ width: 320, height: 640 });
+  const [t, s] = await p.evaluate(() => [document.querySelector('.item.on .t').getBoundingClientRect().toJSON(), document.querySelector('.item.on .step').getBoundingClientRect().toJSON()]);
+  assert.ok(s.top >= t.bottom - 1 || s.left >= t.right, 'кнопки порций не наезжают на название');
+  assert.ok(t.width > 150, 'название не сжато в столбик: ' + t.width);
+  assert.equal(await p.$eval('.sticky .btn.primary', b => b.getBoundingClientRect().height < 50), true, '«В список покупок · 1» — в одну строку');
+  await p.click('[data-act=build]');
+  await p.click('.buy[data-act=tick]');
+  await p.click('[data-act=untick]');
+  assert.equal((await state(p)).list.items[0].done, false);
+  await p.waitForSelector('#toast.show.act'); await p.click('#toast button');
+  assert.equal((await state(p)).list.items[0].done, true);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

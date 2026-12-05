@@ -93,9 +93,9 @@ test('в список покупок: еда складывается с рец�
 test('своя позиция и своя категория', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
   await p.click('[data-act=sttoggle][data-id=dairy]');
-  await p.click('[data-act=stnew]'); await p.fill('#sn', 'Творожок детский'); await p.fill('#sq', '4'); await p.click('[data-act=stsave]');
+  await p.click('[data-act=stnew]'); await p.fill('#sn', 'Творожок фруктовый'); await p.fill('#sq', '4'); await p.click('[data-act=stsave]');
   const it = (await state(p)).staples.items.at(-1);
-  assert.deepEqual([it.name, it.cat, it.unit, it.usual], ['Творожок детский', 'dairy', 'шт', 4]);
+  assert.deepEqual([it.name, it.cat, it.unit, it.usual], ['Творожок фруктовый', 'dairy', 'шт', 4]);
   await go(p, 'settings');
   await p.fill('#ncn', 'Аптека'); await p.selectOption('#nck', 'home'); await p.click('[data-act=catadd]');
   const c = (await state(p)).staples.cats.at(-1);
