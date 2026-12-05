@@ -39,7 +39,7 @@ test('выбор, поиск и фильтры', async () => {
   await p.close();
 });
 
-test('в список покупок: еда складывается с рецептами, перекус «для школы», покупки для дома отдельно', async () => {
+test('в список покупок: еда складывается с рецептами, каждый продукт — в своём отделе, покупки для дома отдельно', async () => {
   const p = await open({ data: { recipes: [BLINY], menu: { a: 4 }, view: 'menu', settings: { key: 'x' } } });
   await p.click('[data-act=build]');
   await go(p, 'staples');
@@ -51,7 +51,7 @@ test('в список покупок: еда складывается с рец�
   assert.equal(L['молоко'].qty, 2500); assert.equal(L['молоко'].extra, 2000);
   assert.equal(L['яйцо'].qty, 13);
   assert.equal(L['сырок глазированный'].cat, 'Молочное и яйца');
-  assert.deepEqual(L['сырок глазированный'].tags, ['для школы']);
+  assert.deepEqual(L['сырок глазированный'].tags, ['без рецепта']);
   assert.equal(L['Средство для посуды'].cat, 'Бытовая химия');
   assert.deepEqual((await state(p)).picks, {}, 'выбор сброшен');
 
@@ -78,10 +78,10 @@ test('в список покупок: еда складывается с рец�
 
 test('своя позиция и своя категория', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
-  await p.click('[data-act=stchip][data-k=school]');
+  await p.click('[data-act=stchip][data-k=dairy]');
   await p.click('[data-act=stnew]'); await p.fill('#sn', 'Творожок детский'); await p.fill('#sq', '4'); await p.click('[data-act=stsave]');
   const it = (await state(p)).staples.items.at(-1);
-  assert.deepEqual([it.name, it.cat, it.unit, it.usual], ['Творожок детский', 'school', 'шт', 4]);
+  assert.deepEqual([it.name, it.cat, it.unit, it.usual], ['Творожок детский', 'dairy', 'шт', 4]);
   await go(p, 'settings');
   await p.fill('#ncn', 'Аптека'); await p.selectOption('#nck', 'home'); await p.click('[data-act=catadd]');
   const c = (await state(p)).staples.cats.at(-1);

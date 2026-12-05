@@ -26,7 +26,7 @@ const RECIPES = [
     ing('яблоко', 4, 'шт', 'Овощи и фрукты'), ing('яйцо', 4, 'шт', 'Молочное и яйца'), ing('сахар', 200, 'г', 'Бакалея'), ing('мука', 160, 'г', 'Бакалея')], ['Взбить яйца с сахаром.', 'Добавить муку.', 'Залить яблоки тестом и испечь.']),
 ];
 const DATA = {
-  dataVersion: 4, recipes: RECIPES, menu: { borsch: 6, kotlety: 4, pure: 4, bliny: 4, salat: 2 }, view: 'menu',
+  dataVersion: 5, recipes: RECIPES, menu: { borsch: 6, kotlety: 4, pure: 4, bliny: 4, salat: 2 }, view: 'menu',
   settings: { key: 'demo' }, hints: { vpn: 1 },
 };
 
@@ -48,7 +48,7 @@ async function shot(name, fn, scheme = 'light') {
   await shot('3-recipe.png', async p => { await go(p, 'recipes'); await p.click('.item:has-text("Борщ")'); await p.waitForTimeout(300); });
   await shot('4-staples.png', async p => {
     await go(p, 'staples');
-    for (const n of [0, 0, 2, 3]) await p.click(`#main [data-act=stqty][data-d="1"] >> nth=${n}`);
+    for (const n of [0, 0, 3, 5]) await p.click(`#main [data-act=stqty][data-d="1"] >> nth=${n}`);
     await p.evaluate(() => window.scrollTo(0, 0));
   });
   await shot('5-list-dark.png', async p => { await go(p, 'menu'); await p.click('[data-act=build]'); }, 'dark');

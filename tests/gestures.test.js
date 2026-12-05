@@ -100,6 +100,7 @@ test('долгое нажатие и правая кнопка открываю�
   assert.deepEqual((await state(p)).menu, {});
 
   await go(p, 'staples');
+  await p.locator('.strow:has-text("Сок в пакетиках")').scrollIntoViewIfNeeded();
   await longPress(p, '.strow:has-text("Сок в пакетиках")');
   assert.deepEqual(await sheet(p), ['Купить 5 шт', 'Изменить', 'Удалить позицию']);
   await p.click('#dlg .menu-sheet button:has-text("Купить")');
@@ -109,20 +110,20 @@ test('долгое нажатие и правая кнопка открываю�
   await p.close();
 });
 
-test('порядок категорий «Без рецептов» меняется перетаскиванием и стрелками', async () => {
+test('порядок категорий «Продуктов» меняется перетаскиванием и стрелками', async () => {
   const p = await open({ data: { recipes: [], view: 'settings', settings: { key: 'x' } } });
   const order = async () => (await state(p)).staples.cats.map(c => c.id).slice(0, 3);
-  assert.deepEqual(await order(), ['school', 'dairy', 'bread']);
-  const h = await p.locator('.drag[data-drag=school]').boundingBox();
+  assert.deepEqual(await order(), ['dairy', 'bread', 'veg']);
+  const h = await p.locator('.drag[data-drag=dairy]').boundingBox();
   const row = await p.locator('.drag-list .strow').first().boundingBox();
   await p.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await p.mouse.down();
   await p.mouse.move(h.x + h.width / 2, h.y + h.height / 2 + row.height * 2, { steps: 10 }); await p.mouse.up();
-  assert.deepEqual(await order(), ['dairy', 'bread', 'school']);
-  await p.focus('.drag[data-drag=school]'); await p.keyboard.press('ArrowUp');
-  assert.deepEqual(await order(), ['dairy', 'school', 'bread']);
-  assert.equal(await p.evaluate(() => document.activeElement.dataset.drag), 'school', 'фокус остаётся на ручке');
+  assert.deepEqual(await order(), ['bread', 'veg', 'dairy']);
+  await p.focus('.drag[data-drag=dairy]'); await p.keyboard.press('ArrowUp');
+  assert.deepEqual(await order(), ['bread', 'dairy', 'veg']);
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.drag), 'dairy', 'фокус остаётся на ручке');
   await go(p, 'staples');
-  assert.deepEqual((await p.$$eval('.gh h2', x => x.map(e => e.textContent))).slice(0, 3), ['Молочное и яйца', 'Для школы', 'Хлеб и выпечка']);
+  assert.deepEqual((await p.$$eval('.gh h2', x => x.map(e => e.textContent))).slice(0, 3), ['Хлеб и выпечка', 'Молочное и яйца', 'Овощи и зелень']);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

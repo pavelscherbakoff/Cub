@@ -45,9 +45,12 @@ for (const file of FIXTURES) {
       old.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]));
     for (const k of ['plan', 'pantry', 'picks']) if (old[k]) assert.deepEqual(d[k], old[k], k);
     // «Продукты» (staples): до версии 4 миграция дописывает каталог — всё своё должно остаться
-    if (old.staples && (old.dataVersion || 1) >= 4) assert.deepEqual(d.staples, old.staples, 'staples');
+    if (old.staples && (old.dataVersion || 1) >= DATA_VERSION) assert.deepEqual(d.staples, old.staples, 'staples');
     else if (old.staples) {
-      for (const c of old.staples.cats) assert.ok(d.staples.cats.some(x => x.id === c.id), `категория «${c.name}»`);
+      // «Для школы» убрана миграцией 5, её позиции — в других категориях
+      for (const c of old.staples.cats) if (c.id !== 'school') assert.ok(d.staples.cats.some(x => x.id === c.id), `категория «${c.name}»`);
+      assert.ok(!d.staples.cats.some(c => c.id === 'school'), 'категории «Для школы» нет');
+      assert.ok(d.staples.items.every(i => d.staples.cats.some(c => c.id === i.cat)), 'у каждой позиции есть категория');
       for (const i of old.staples.items) {
         const n = d.staples.items.find(x => x.id === i.id);
         assert.ok(n, `позиция «${i.name}»`);
@@ -197,7 +200,7 @@ test('миграция 3 → 4: «Продукты» — новые катего
   const p = await open({ data: old });
   const st = (await state(p)).staples;
   const cats = st.cats.map(c => c.id);
-  assert.deepEqual(cats.slice(0, 5), ['school', 'dairy', 'bread', 'veg', 'fruit'], 'новые категории — на своих местах');
+  assert.deepEqual(cats.slice(0, 4), ['dairy', 'bread', 'veg', 'fruit'], 'новые категории — на своих местах');
   for (const id of ['meat', 'fish', 'pasta', 'canned', 'frozen', 'pet']) assert.ok(cats.includes(id), id);
   assert.equal(st.cats.find(c => c.id === 'fruit').name, 'Фрукты и ягоды');
   const item = n => st.items.find(i => i.name === n);
@@ -211,6 +214,26 @@ test('миграция 3 → 4: «Продукты» — новые катего
   assert.equal(st.items.filter(i => i.name === 'Яйца').length, 1, 'без повторов');
   // id старых позиций те же — выбранное в «Продуктах» не потерялось
   for (const id of Object.keys(old.picks || {})) assert.ok(st.items.some(i => i.id === id), id);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('миграция 4 → 5: «Для школы» убрана, её позиции (и свои) — в категориях своих отделов, выбор сохранён', async () => {
+  const old = JSON.parse(read('data-4.json'));
+  const sch = old.staples.items.filter(i => i.cat === 'school');
+  assert.ok(sch.length >= 5, 'в данных версии 4 есть «Для школы»');
+  old.staples.items.push({ id: 'my-school', cat: 'school', name: 'Круассаны мини', unit: 'шт', usual: 6, dept: '' });
+  old.picks = { ...old.picks, [sch.find(i => i.name === 'Сырок глазированный').id]: 3 };
+  const p = await open({ data: old });
+  const st = (await state(p)).staples;
+  assert.ok(!st.cats.some(c => c.id === 'school'));
+  const catOf = n => st.items.find(i => i.name === n).cat;
+  assert.deepEqual(['Сок в пакетиках', 'Йогурт питьевой', 'Сырок глазированный', 'Батончик злаковый', 'Печенье в упаковке', 'Круассаны мини'].map(catOf),
+    ['drink', 'dairy', 'dairy', 'sweet', 'sweet', 'bread']);
+  assert.equal(st.items.length, old.staples.items.length, 'ничего не удалено');
+  assert.equal((await state(p)).picks[sch.find(i => i.name === 'Сырок глазированный').id], 3, 'выбранное осталось');
+  await go(p, 'staples');
+  assert.ok(!(await p.$$eval('.gh h2', x => x.map(e => e.textContent))).includes('Для школы'));
   assert.deepEqual(p.errs, []);
   await p.close();
 });
