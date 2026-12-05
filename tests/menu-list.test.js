@@ -1,7 +1,7 @@
 // Меню по категориям, сведение разных записей продукта, список: вручную, «есть дома», удаление, копирование, «Поделиться».
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { open, close, ing, recipe, ok, fail, state, idle, items, go, APP, HANG } = require('./helpers');
+const { open, close, ing, recipe, ok, fail, state, idle, items, go, APP, HANG, stapleRow } = require('./helpers');
 after(close);
 
 test('категории блюд угадываются, «Предложить меню» берёт нужное число из каждой категории', async () => {
@@ -313,7 +313,7 @@ test('один продукт — одна строка: «Яйца» из «П�
   const OMLET = recipe('o', 'Омлет', 'Завтраки', 2, [ing('яйцо', 3, 'шт', 'Молочное и яйца'), ing('картофель', 2, 'шт', 'Овощи и фрукты'), ing('молоко', 100, 'мл', 'Молочное и яйца')]);
   const p = await open({ data: { recipes: [OMLET], menu: {}, view: 'staples', settings: { key: 'x' } } });
   // сначала — «Продукты» и ручное добавление, потом — список по меню
-  const plus = async n => p.locator('.strow', { hasText: n }).first().locator('[data-act=stqty][data-d="1"]').click();
+  const plus = async n => (await stapleRow(p, n)).locator('[data-act=stqty][data-d="1"]').click();
   await plus('Яйца'); await plus('Картофель'); await plus('Молоко');
   await p.click('[data-act=stadd]');
   await go(p, 'list');

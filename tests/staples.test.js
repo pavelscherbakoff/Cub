@@ -1,41 +1,54 @@
-// Раздел «Продукты» (раньше «Без рецептов»): выбор, фильтры, добавление в список вместе с рецептами, свои позиции и категории.
+// Раздел «Продукты» (раньше «Без рецептов»): свёрнутые категории, «Все / Выбрано», поиск, добавление в список вместе с рецептами, свои позиции и категории.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { open, close, ing, recipe, state, items, go } = require('./helpers');
+const { open, close, ing, recipe, state, items, go, stapleRow } = require('./helpers');
 after(close);
 
 const BLINY = recipe('a', 'Блины', 'Завтраки', 4, [ing('молоко', 500, 'мл', 'Молочное и яйца'), ing('яйца', 3, 'шт', 'Молочное и яйца'), ing('мука', 250, 'г', 'Бакалея')]);
-const plus = (p, name) => p.locator('.strow', { hasText: name }).first().locator('[data-d="1"]').click();
-const chips = p => p.$$eval('.chips .chip', x => x.map(e => (e.classList.contains('on') ? '*' : '') + e.textContent));
+const plus = async (p, name) => (await stapleRow(p, name)).locator('[data-d="1"]').click();
+const check = async (p, name) => (await stapleRow(p, name)).locator('.stchk').click();
+const heads = p => p.$$eval('.acc-h', x => x.map(e => (e.getAttribute('aria-expanded') === 'true' ? '▾ ' : '') + e.textContent.trim()));
 
-test('выбор, поиск и фильтры', async () => {
-  const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
+test('категории свёрнуты, раскрывается одна; «Все / Выбрано»; поиск — без сворачивания', async () => {
+  const p = await open({ data: { recipes: [], view: 'search', settings: { key: 'x' } } });
+  await go(p, 'staples');
   assert.equal(await p.textContent('#title'), 'Продукты');
-  await plus(p, 'Молоко'); await plus(p, 'Молоко');
-  await p.locator('.strow', { hasText: 'Средство для посуды' }).locator('.stchk').click();
-  const s = await state(p);
-  const milk = s.staples.items.find(i => i.name === 'Молоко');
-  assert.equal(s.picks[milk.id], 3, 'первый «+» ставит «обычно» (2 л), второй прибавляет шаг');
+  assert.deepEqual(await p.$$eval('#stl h2.block', x => x.map(e => e.textContent)), ['Еда', 'Для дома'], 'вместо «Всё / Еда / Для дома» — подзаголовки');
+  assert.equal(await p.$('.chips'), null, 'фильтров-чипсов нет');
+  assert.equal(await p.$('[data-act=stseg]'), null);
+  assert.equal((await p.$$('#stl .strow')).length, 0, 'при входе всё свёрнуто');
+  assert.ok((await heads(p)).includes('Бытовая химия'));
 
+  await plus(p, 'Молоко'); await plus(p, 'Молоко');
+  assert.equal((await heads(p))[0], '▾ Молочное и яйца1', 'раскрыта, рядом — сколько выбрано');
+  const s = await state(p);
+  assert.equal(s.picks[s.staples.items.find(i => i.name === 'Молоко').id], 3, 'первый «+» ставит «обычно» (2 л), второй прибавляет шаг');
+  await check(p, 'Средство для посуды');
+  const h = await heads(p);
+  assert.equal(h.filter(x => x.startsWith('▾')).length, 1, 'раскрыта одна категория');
+  assert.ok(h.includes('▾ Бытовая химия1') && h.includes('Молочное и яйца1'), h.join(' | '));
+  // заголовок раскрытой категории прилипает под шапкой
+  await p.evaluate(() => window.scrollBy(0, 400));
+  const [ht, tt] = await p.evaluate(() => [document.querySelector('.acc.open .acc-h').getBoundingClientRect().top, document.querySelector('.top').offsetHeight]);
+  assert.ok(Math.abs(ht - tt) < 2, `заголовок под шапкой: ${ht} / ${tt}`);
+  await p.click('.acc.open .acc-h');
+  assert.equal((await p.$$('#stl .strow')).length, 0, 'свернули');
+
+  // поиск — сразу найденное, без сворачивания
   await p.fill('#stq', 'губ');
   assert.deepEqual(await p.$$eval('#stl .stname b', x => x.map(e => e.textContent)), ['Губки для посуды']);
   assert.equal(await p.evaluate(() => document.activeElement.id), 'stq', 'поиск не теряет фокус');
   await p.fill('#stq', '');
 
-  await p.click('[data-act=stchip][data-k=picked]');
-  assert.equal((await p.$$('#stl .strow')).length, 2);
-  await p.click('[data-act=stchip][data-k=""]');
-  await p.click('[data-act=stseg][data-k=home]');
-  assert.deepEqual(await p.$$eval('.gh h2', x => x.map(e => e.textContent)), ['Бытовая химия', 'Мелочи для дома', 'Гигиена', 'Для животных']);
-  assert.deepEqual(await p.$$eval('.gh span', x => x.map(e => e.textContent)), [], 'без подписей «по количеству» / «галочкой»');
-  await p.click('[data-act=stseg][data-k=all]');
-
-  // выбранная категория встаёт в начало ряда, последняя выбранная — первой
-  await p.click('[data-act=stchip][data-k=drink]');
-  await p.click('[data-act=stchip][data-k=sweet]');
-  assert.deepEqual((await chips(p)).slice(0, 4), ['Все', '*Сладкое и снеки', '*Чай, кофе, напитки', 'Выбрано · 2']);
-  await p.click('[data-act=stchip][data-k=drink]');
-  assert.deepEqual((await chips(p)).slice(0, 3), ['Все', '*Сладкое и снеки', 'Выбрано · 2']);
+  // «Выбрано» — всё выбранное плоским списком
+  await p.click('[data-act=stshow][data-k=picked]');
+  assert.match(await p.textContent('[data-act=stshow][data-k=picked]'), /Выбрано · 2/);
+  assert.deepEqual(await p.$$eval('#stl .stname b', x => x.map(e => e.textContent)), ['Молоко', 'Средство для посуды']);
+  await p.click('[data-act=stshow][data-k=all]');
+  // ушли и вернулись — снова всё свёрнуто
+  await p.click('[data-act=sttoggle][data-id=veg]');
+  await go(p, 'list'); await go(p, 'staples');
+  assert.equal((await p.$$('#stl .strow')).length, 0);
   assert.deepEqual(p.errs, []);
   await p.close();
 });
@@ -45,7 +58,7 @@ test('в список покупок: еда складывается с рец�
   await p.click('[data-act=build]');
   await go(p, 'staples');
   await plus(p, 'Молоко'); await plus(p, 'Яйца'); await plus(p, 'Сырок глазированный');
-  await p.locator('.strow', { hasText: 'Средство для посуды' }).locator('.stchk').click();
+  await check(p, 'Средство для посуды');
   await p.click('[data-act=stadd]');
   assert.equal(await p.textContent('#title'), 'Покупки');
   let L = items(await state(p));
@@ -71,7 +84,7 @@ test('в список покупок: еда складывается с рец�
   // купили сырок → «брали сегодня»
   await p.locator('.buy', { hasText: 'сырок' }).click({ position: { x: 20, y: 20 } });
   await go(p, 'staples');
-  assert.match(await p.locator('.strow', { hasText: 'Сырок' }).locator('small').textContent(), /брали сегодня/);
+  assert.match(await (await stapleRow(p, 'Сырок')).locator('small').textContent(), /брали сегодня/);
   assert.match(await p.evaluate(() => window.__cub.listText()), /Бытовая химия:\n☐ Средство для посуды/);
   assert.deepEqual(p.errs, []);
   await p.close();
@@ -79,7 +92,7 @@ test('в список покупок: еда складывается с рец�
 
 test('своя позиция и своя категория', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
-  await p.click('[data-act=stchip][data-k=dairy]');
+  await p.click('[data-act=sttoggle][data-id=dairy]');
   await p.click('[data-act=stnew]'); await p.fill('#sn', 'Творожок детский'); await p.fill('#sq', '4'); await p.click('[data-act=stsave]');
   const it = (await state(p)).staples.items.at(-1);
   assert.deepEqual([it.name, it.cat, it.unit, it.usual], ['Творожок детский', 'dairy', 'шт', 4]);

@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 35;
+const VERSION = 36;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -919,7 +919,8 @@ function addStaples() {
   return n;
 }
 
-let stSeg = 'all', stQ = '', stF = [], listSeg = 'all';
+// «Продукты»: stShow — 'all' | 'picked'; stOpen — раскрытая категория (одна за раз, при входе на вкладку всё свёрнуто)
+let stShow = 'all', stQ = '', stOpen = '', listSeg = 'all';
 function stRow(i, c) {
   const p = S.picks[i.id];
   const sub = [c.count && i.usual ? `обычно ${fmtSt(i.usual, i.unit)}` : '', i.last ? `брали ${ago(i.last)}` : ''].filter(Boolean).join(' · ');
@@ -928,31 +929,49 @@ function stRow(i, c) {
     : `<button class="stchk ${p ? 'on' : ''}" data-act="stcheck" data-id="${i.id}" aria-pressed="${!!p}" aria-label="Купить: ${esc(cap(i.name))}"></button>`;
   return `<div class="strow ${p ? 'sel' : ''}"><button class="stname" data-act="stedit" data-id="${i.id}"><b>${esc(cap(i.name))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>${ctl}</div>`;
 }
+const CHEVRON = '<svg class="chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6"/></svg>';
 function staplesList() {
   const ql = stQ.trim().toLowerCase();
-  const catF = stF.filter(x => x !== 'picked');
-  const html = S.staples.cats
-    .filter(c => (stSeg === 'all' || c.kind === stSeg) && (!catF.length || catF.includes(c.id)))
-    .map(c => {
-      const items = S.staples.items.filter(i => i.cat === c.id && (!ql || i.name.toLowerCase().includes(ql)) && (!stF.includes('picked') || S.picks[i.id]));
-      if (!items.length) return '';
-      return `<div class="gh"><h2 class="cat">${esc(c.name)}</h2>${c.hint ? `<span>${esc(c.hint)}</span>` : ''}</div>
-<div class="group">${items.map(i => stRow(i, c)).join('')}</div>`;
+  const blocks = [['food', 'Еда'], ['home', 'Для дома']];
+  const pickedIn = c => S.staples.items.filter(i => i.cat === c.id && S.picks[i.id]).length;
+  // поиск или «Выбрано»: найденное сразу, по категориям, без сворачивания
+  if (ql || stShow === 'picked') {
+    const html = blocks.map(([kind, title]) => {
+      const part = S.staples.cats.filter(c => (c.kind === 'home') === (kind === 'home')).map(c => {
+        const items = S.staples.items.filter(i => i.cat === c.id && (!ql || i.name.toLowerCase().includes(ql)) && (stShow !== 'picked' || S.picks[i.id]));
+        return items.length ? `<h2 class="cat">${esc(c.name)}</h2><div class="group">${items.map(i => stRow(i, c)).join('')}</div>` : '';
+      }).join('');
+      return part ? `<h2 class="block">${title}</h2>${part}` : '';
     }).join('');
-  return html || `<div class="empty"><b>Ничего не нашлось</b>${ql ? `<button class="btn" data-act="stnew" data-name="${esc(stQ.trim())}">Добавить «${esc(stQ.trim())}»</button>` : ''}</div>`;
+    if (html) return html;
+    if (!ql) return '<div class="empty"><b>Пока ничего не выбрано</b>Откройте категорию в «Все» и отметьте, что купить.</div>';
+    return `<div class="empty"><b>Ничего не нашлось</b><button class="btn" data-act="stnew" data-name="${esc(stQ.trim())}">Добавить «${esc(stQ.trim())}»</button></div>`;
+  }
+  return blocks.map(([kind, title]) => {
+    const cats = S.staples.cats.filter(c => (c.kind === 'home') === (kind === 'home'));
+    if (!cats.length) return '';
+    return `<h2 class="block">${title}</h2><div class="acc-list">${cats.map(c => {
+      const open = stOpen === c.id, n = pickedIn(c);
+      const items = open ? S.staples.items.filter(i => i.cat === c.id) : [];
+      return `<section class="acc${open ? ' open' : ''}">
+  <button class="acc-h" data-act="sttoggle" data-id="${esc(c.id)}" aria-expanded="${open}"><span class="acc-t">${esc(c.name)}</span>${n ? `<span class="acc-n" aria-label="выбрано ${n}">${n}</span>` : ''}${CHEVRON}</button>
+  ${open ? `<div class="acc-b">${items.length ? items.map(i => stRow(i, c)).join('') : '<p class="hint" style="padding:8px 14px">Пусто. Добавьте свою позицию.</p>'}</div>` : ''}
+</section>`;
+    }).join('')}</div>`;
+  }).join('');
 }
-function staplesChips() {
-  const picked = Object.keys(S.picks).length;
-  const chip = (id, label) => `<button class="chip ${id === '' ? (!stF.length ? 'on' : '') : stF.includes(id) ? 'on' : ''}" data-act="stchip" data-k="${esc(id)}">${esc(label)}</button>`;
-  // Выбранные фильтры встают в начало ряда, сразу после «Все» (последний выбранный — первым)
-  const all = [['picked', `Выбрано · ${picked}`], ...S.staples.cats.filter(c => stSeg === 'all' || c.kind === stSeg).map(c => [c.id, c.name])];
-  const on = stF.map(k => all.find(x => x[0] === k)).filter(Boolean);
-  return chip('', 'Все') + [...on, ...all.filter(x => !stF.includes(x[0]))].map(([k, l]) => chip(k, l)).join('');
+// Раскрыли категорию — её заголовок у верхнего края, чтобы были видны продукты
+function revealOpen() {
+  const h = stOpen && document.querySelector(`.acc.open .acc-h`);
+  if (!h) return;
+  const top = ($('.top') || { offsetHeight: 0 }).offsetHeight;
+  const r = h.getBoundingClientRect();
+  if (r.top < top || r.top > innerHeight * 0.45) window.scrollTo({ top: scrollY + r.top - top - 8, behavior: 'smooth' });
 }
 
 function openStaple(id, name = '') {
   const it = id ? S.staples.items.find(x => x.id === id) : null;
-  const catId = it ? it.cat : (stF.find(x => x !== 'picked') || (S.staples.cats.find(c => stSeg === 'all' || c.kind === stSeg) || S.staples.cats[0]).id);
+  const catId = it ? it.cat : (stOpen && S.staples.cats.some(c => c.id === stOpen) ? stOpen : (S.staples.cats[0] || {}).id);
   const unit = it ? it.unit : 'шт';
   const units = UNIT_CHOICES.includes(unit) || !unit ? UNIT_CHOICES : [unit, ...UNIT_CHOICES];
   const d = $('#dlg');
@@ -1237,10 +1256,9 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   staples() {
     const picked = Object.keys(S.picks).length;
     return `
-<div class="seg" role="tablist" aria-label="Раздел">${[['all', 'Всё'], ['food', 'Еда'], ['home', 'Для дома']].map(([k, l]) =>
-  `<button role="tab" aria-selected="${stSeg === k}" class="${stSeg === k ? 'on' : ''}" data-act="stseg" data-k="${k}">${l}</button>`).join('')}</div>
 <input id="stq" type="search" autocomplete="off" enterkeyhint="search" placeholder="Найти: молоко, кофе, губки…" aria-label="Найти" value="${esc(stQ)}">
-<div class="chips">${staplesChips()}</div>
+<div class="seg st-show" role="tablist" aria-label="Что показать">${[['all', 'Все'], ['picked', `Выбрано${picked ? ` · ${picked}` : ''}`]].map(([k, l]) =>
+  `<button role="tab" aria-selected="${stShow === k}" class="${stShow === k ? 'on' : ''}" data-act="stshow" data-k="${k}">${l}</button>`).join('')}</div>
 <div id="stl">${staplesList()}</div>
 <button class="btn wide" data-act="stnew" style="margin-top:14px">+ Своя позиция</button>
 <div class="sticky row">
@@ -1362,6 +1380,13 @@ ${(S.pantry || []).length ? `<p class="hint">Эти продукты не поп
   },
 };
 
+// Высота шапки (с вырезом экрана) — под ней прилипает заголовок раскрытой категории в «Продуктах»
+{
+  const setTop = () => { const t = $('.top'); if (t) document.documentElement.style.setProperty('--top-h', t.offsetHeight + 'px'); };
+  if (window.ResizeObserver && $('.top')) new ResizeObserver(setTop).observe($('.top'));
+  setTop();
+}
+
 // ---------- Экранная клавиатура ----------
 // Android (interactive-widget=resizes-content): страница уменьшается, окно-шторка само встаёт над клавиатурой.
 // iPhone и браузеры без этого: клавиатура закрывает низ страницы — высоту закрытой части берём из visualViewport (--kb).
@@ -1398,6 +1423,7 @@ function render() {
 }
 function go(v) {
   const from = S.view;
+  if (v === 'staples' && from !== 'staples') { stOpen = ''; stShow = 'all'; }
   S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render(); window.scrollTo(0, 0);
   if (window.CubUI) CubUI.onGo(from, v);
 }
@@ -1631,13 +1657,8 @@ const ACTS = {
     save(); $('#dlg').close(); render(); toast('Добавленное убрано');
   },
   listseg(_, el) { listSeg = el.dataset.k; render(); },
-  stseg(_, el) { stSeg = el.dataset.k; stF = []; render(); },
-  stchip(_, el) {
-    const k = el.dataset.k;
-    stF = !k ? [] : stF.includes(k) ? stF.filter(x => x !== k) : [k, ...stF];
-    render();
-    const row = $('.chips'); if (row) row.scrollLeft = 0;
-  },
+  stshow(_, el) { stShow = el.dataset.k; render(); },
+  sttoggle(id) { stOpen = stOpen === id ? '' : id; render(); revealOpen(); },
   stqty(id, el) {
     const it = S.staples.items.find(x => x.id === id);
     if (!it) return;

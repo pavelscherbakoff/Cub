@@ -76,5 +76,15 @@ const idle = p => p.waitForFunction(() => !document.querySelector('.busy'), null
 const items = s => Object.fromEntries(s.list.items.map(i => [i.name, i]));
 const go = (p, view) => p.click(view === 'settings' ? 'header [data-go=settings]' : `.tabs [data-go=${view}]`);
 const VIEWS = ['search', 'recipes', 'menu', 'staples', 'list', 'settings'];
+// Строка позиции в «Продуктах»: категории свёрнуты — раскрываем ту, где лежит позиция
+async function stapleRow(p, name) {
+  const row = p.locator('#stl .strow', { hasText: name }).first();
+  if (!(await row.count())) {
+    const cat = await p.evaluate(n => { const l = window.__cub.state.staples.items; return ((l.find(i => i.name === n) || l.find(i => i.name.includes(n))) || {}).cat; }, name);
+    if (cat) await p.click(`[data-act=sttoggle][data-id="${cat}"]`);
+  }
+  await row.scrollIntoViewIfNeeded();
+  return row;
+}
 
-module.exports = { HANG, ROOT, APP, MODELS, ing, recipe, ok, fail, launch, close, open, state, stored, idle, items, go, VIEWS };
+module.exports = { stapleRow, HANG, ROOT, APP, MODELS, ing, recipe, ok, fail, launch, close, open, state, stored, idle, items, go, VIEWS };

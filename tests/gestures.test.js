@@ -1,7 +1,7 @@
 // Жесты: свайпы строк списка, свайп между вкладками, меню по долгому нажатию, перетаскивание категорий.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { open, close, ing, recipe, state, items, go } = require('./helpers');
+const { open, close, ing, recipe, state, items, go, stapleRow } = require('./helpers');
 after(close);
 
 const BLINY = recipe('a', 'Блины', 'Завтраки', 4, [ing('молоко', 500, 'мл', 'Молочное и яйца'), ing('мука', 250, 'г', 'Бакалея')]);
@@ -71,7 +71,7 @@ test('свайп по экрану переключает соседнюю вк�
   const p = await open({ data: { recipes: [BLINY], view: 'menu', settings: { key: 'x' } } });
   await touchSwipe(p, '#main', -160);
   assert.equal((await state(p)).view, 'staples', 'влево — следующая');
-  await touchSwipe(p, '#main .gh', 160);
+  await touchSwipe(p, '#main .acc-list', 160);
   assert.equal((await state(p)).view, 'menu', 'вправо — предыдущая');
   await touchSwipe(p, '#main', 30);
   assert.equal((await state(p)).view, 'menu', 'короткое движение не переключает');
@@ -100,8 +100,8 @@ test('долгое нажатие и правая кнопка открываю�
   assert.deepEqual((await state(p)).menu, {});
 
   await go(p, 'staples');
-  await p.locator('.strow:has-text("Сок в пакетиках")').scrollIntoViewIfNeeded();
-  await longPress(p, '.strow:has-text("Сок в пакетиках")');
+  await stapleRow(p, 'Сок в пакетиках');
+  await longPress(p, '#stl .strow:has-text("Сок в пакетиках")');
   assert.deepEqual(await sheet(p), ['Купить 5 шт', 'Изменить', 'Удалить позицию']);
   await p.click('#dlg .menu-sheet button:has-text("Купить")');
   const s = await state(p);
@@ -123,7 +123,7 @@ test('порядок категорий «Продуктов» меняется 
   assert.deepEqual(await order(), ['bread', 'dairy', 'veg']);
   assert.equal(await p.evaluate(() => document.activeElement.dataset.drag), 'dairy', 'фокус остаётся на ручке');
   await go(p, 'staples');
-  assert.deepEqual((await p.$$eval('.gh h2', x => x.map(e => e.textContent))).slice(0, 3), ['Хлеб и выпечка', 'Молочное и яйца', 'Овощи и зелень']);
+  assert.deepEqual((await p.$$eval('.acc-t', x => x.map(e => e.textContent))).slice(0, 3), ['Хлеб и выпечка', 'Молочное и яйца', 'Овощи и зелень']);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

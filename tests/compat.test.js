@@ -233,7 +233,7 @@ test('миграция 4 → 5: «Для школы» убрана, её поз�
   assert.equal(st.items.length, old.staples.items.length, 'ничего не удалено');
   assert.equal((await state(p)).picks[sch.find(i => i.name === 'Сырок глазированный').id], 3, 'выбранное осталось');
   await go(p, 'staples');
-  assert.ok(!(await p.$$eval('.gh h2', x => x.map(e => e.textContent))).includes('Для школы'));
+  assert.ok(!(await p.$$eval('.acc-t', x => x.map(e => e.textContent))).includes('Для школы'));
   assert.deepEqual(p.errs, []);
   await p.close();
 });

@@ -48,6 +48,7 @@ async function shot(name, fn, scheme = 'light') {
   await shot('3-recipe.png', async p => { await go(p, 'recipes'); await p.click('.item:has-text("Борщ")'); await p.waitForTimeout(300); });
   await shot('4-staples.png', async p => {
     await go(p, 'staples');
+    await p.click('[data-act=sttoggle][data-id=dairy]');
     for (const n of [0, 0, 3, 5]) await p.click(`#main [data-act=stqty][data-d="1"] >> nth=${n}`);
     await p.evaluate(() => window.scrollTo(0, 0));
   });

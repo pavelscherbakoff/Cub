@@ -239,6 +239,22 @@ dialog[open]{animation:pop .2s ease-out}
 .chip{flex:none;min-height:34px;padding:0 13px;border-radius:17px;border:1px solid var(--line);background:var(--card);color:var(--ink-2);
   font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;box-shadow:var(--sh-1);transition:background .15s,color .15s}
 .chip.on{background:var(--btn);border-color:transparent;color:#fff;box-shadow:0 4px 10px -6px color-mix(in srgb,var(--accent) 80%,transparent)}
+/* «Продукты»: свёрнутые категории; заголовок раскрытой прилипает под шапкой (--top-h) */
+.st-show{margin-top:10px}
+.acc-list{background:var(--card);border:1px solid var(--line-2);border-radius:var(--r);box-shadow:var(--sh-1);margin-bottom:8px}
+.acc+.acc{border-top:1px solid var(--line-2)}
+.acc-h{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:0 12px 0 16px;border:0;background:var(--card);
+  color:var(--ink);font:inherit;font-size:16px;font-weight:600;text-align:left;cursor:pointer}
+.acc:first-child .acc-h{border-radius:var(--r) var(--r) 0 0}
+.acc:last-child:not(.open) .acc-h{border-radius:0 0 var(--r) var(--r)}
+.acc:only-child:not(.open) .acc-h{border-radius:var(--r)}
+.acc-t{flex:1}
+.acc-n{min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--btn);color:#fff;font-size:13px;font-weight:700;
+  display:inline-flex;align-items:center;justify-content:center}
+.acc-h .chev{color:var(--muted);transition:transform .2s}
+.acc.open .acc-h{position:sticky;top:var(--top-h,64px);z-index:2;border-bottom:1px solid var(--line-2);box-shadow:0 6px 10px -10px rgba(0,0,0,.35)}
+.acc.open .acc-h .chev{transform:rotate(90deg)}
+.acc-b .strow:last-child{border-radius:0 0 var(--r) var(--r)}
 .gh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 4px}
 .gh h2.cat{margin-left:0}
 .gh span{font-size:12px;color:var(--muted)}
