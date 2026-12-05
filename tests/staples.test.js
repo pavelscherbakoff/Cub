@@ -1,4 +1,4 @@
-// Раздел «Магазин» (раньше «Без рецептов»): выбор, фильтры, добавление в список вместе с рецептами, свои позиции и категории.
+// Раздел «Продукты» (раньше «Без рецептов»): выбор, фильтры, добавление в список вместе с рецептами, свои позиции и категории.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { open, close, ing, recipe, state, items, go } = require('./helpers');
@@ -10,7 +10,7 @@ const chips = p => p.$$eval('.chips .chip', x => x.map(e => (e.classList.contain
 
 test('выбор, поиск и фильтры', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
-  assert.equal(await p.textContent('#title'), 'Магазин');
+  assert.equal(await p.textContent('#title'), 'Продукты');
   await plus(p, 'Молоко'); await plus(p, 'Молоко');
   await p.locator('.strow', { hasText: 'Средство для посуды' }).locator('.stchk').click();
   const s = await state(p);

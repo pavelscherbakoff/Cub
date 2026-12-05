@@ -309,10 +309,10 @@ test('«Поделиться» с Android открывает разбор ссы
   await p.close();
 });
 
-test('один продукт — одна строка: «Яйца» из «Магазина», «яйца» вручную и «яйцо» из рецепта складываются', async () => {
+test('один продукт — одна строка: «Яйца» из «Продуктов», «яйца» вручную и «яйцо» из рецепта складываются', async () => {
   const OMLET = recipe('o', 'Омлет', 'Завтраки', 2, [ing('яйцо', 3, 'шт', 'Молочное и яйца'), ing('картофель', 2, 'шт', 'Овощи и фрукты'), ing('молоко', 100, 'мл', 'Молочное и яйца')]);
   const p = await open({ data: { recipes: [OMLET], menu: {}, view: 'staples', settings: { key: 'x' } } });
-  // сначала — «Магазин» и ручное добавление, потом — список по меню
+  // сначала — «Продукты» и ручное добавление, потом — список по меню
   const plus = async n => p.locator('.strow', { hasText: n }).first().locator('[data-act=stqty][data-d="1"]').click();
   await plus('Яйца'); await plus('Картофель'); await plus('Молоко');
   await p.click('[data-act=stadd]');
@@ -327,10 +327,10 @@ test('один продукт — одна строка: «Яйца» из «М�
   const list = (await state(p)).list.items;
   const eggs = list.filter(i => /^яйц/.test(i.name));
   assert.equal(eggs.length, 1, 'одна строка яиц: ' + list.map(i => i.name).join(', '));
-  assert.equal(eggs[0].qty, 18, '3 по рецепту + 10 из «Магазина» + 5 вручную');
+  assert.equal(eggs[0].qty, 18, '3 по рецепту + 10 из «Продуктов» + 5 вручную');
   assert.equal(eggs[0].extra, 15, 'добавку можно убрать отдельно');
   const potato = list.filter(i => i.name.startsWith('картоф'));
-  assert.equal(potato.length, 1, 'кг из «Магазина» и шт из рецепта — одна строка');
+  assert.equal(potato.length, 1, 'кг из «Продуктов» и шт из рецепта — одна строка');
   assert.ok(potato[0].approx);
   const milk = list.filter(i => i.name === 'молоко');
   assert.equal(milk.length, 1);

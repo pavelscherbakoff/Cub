@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 4; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 32;
+const VERSION = 33;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -631,14 +631,14 @@ function siteLink(r) {
   return `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(name && !name.endsWith('google.com') ? name : 'Рецепт на сайте')} ↗</a>`;
 }
 
-// ---------- Магазин (раньше «Без рецептов»; view и данные — staples): еда на каждый день, бытовая химия, мелочи для дома ----------
+// ---------- Продукты (раньше «Магазин», ещё раньше «Без рецептов»; view и данные — staples): еда на каждый день, бытовая химия, мелочи для дома ----------
 // Отделы магазина в списке покупок (еда из рецептов и без рецептов попадает в одни и те же)
 const FOOD_DEPTS = ['Овощи и фрукты', 'Мясо и рыба', 'Молочное и яйца', 'Хлеб и выпечка', 'Сладкое и снеки', 'Бакалея',
   'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
 const UNIT_CHOICES = ['шт', 'г', 'кг', 'мл', 'л', 'пачка', 'уп.', 'бутылка', 'банка', 'пакет'];
 const stepFor = u => u === 'г' || u === 'мл' ? 100 : u === 'кг' ? 0.5 : 1;
 
-// Каталог «Магазина» для нового телефона. Старые данные получают новое из него миграцией 4 (см. MIGRATIONS).
+// Каталог «Продуктов» для нового телефона. Старые данные получают новое из него миграцией 4 (см. MIGRATIONS).
 // Названия и id категорий — данные пользователя (CLAUDE.md, п. 6): не переименовывать без миграции.
 function seedStaples() {
   const cats = [
@@ -748,7 +748,7 @@ const MIGRATIONS = {
   3(d) {
     for (const r of [...d.recipes, ...(d.results || [])]) if (!DISHES.includes(r.dish)) r.dish = guessDish(String(r.title || ''));
   },
-  // 3 → 4: «Без рецептов» стал «Магазином» с бо́льшим каталогом. Новые категории встают на свои места,
+  // 3 → 4: «Без рецептов» стал «Продуктами» с бо́льшим каталогом. Новые категории встают на свои места,
   // овощи переезжают из «Овощей и фруктов» в «Овощи и зелень», крупы и макароны — из «Бакалеи»,
   // добавляются новые продукты. Своё (позиции, категории, выбор) не трогаем; удалённое из старого каталога не возвращаем.
   4(d) {
@@ -845,7 +845,7 @@ function ago(ts) {
 }
 
 // ---------- Сведение покупок: один продукт — одна строка ----------
-// «Яйца» из «Магазина», «яйца 10» вручную и «яйцо» из рецепта — одна строка. Количество пересчитывается
+// «Яйца» из «Продуктов», «яйца 10» вручную и «яйцо» из рецепта — одна строка. Количество пересчитывается
 // в единицы строки по тем же правилам, что и в рецептах (CubIng.merge: шт ↔ г для овощей и яиц, г ↔ мл для жидкостей).
 function convQty(name, qty, from, to) {
   if (from === to) return qty;
@@ -872,7 +872,7 @@ function joinInto(t, qty, unit) {
   return q;
 }
 
-// Отмеченное в «Магазине» → в список покупок
+// Отмеченное в «Продуктах» → в список покупок
 function addStaples() {
   if (!S.list) S.list = { created: Date.now(), dishes: [], items: [] };
   let n = 0;
@@ -979,7 +979,7 @@ function buildList() {
   // разные записи одного продукта («яйца» / «яйцо куриное», «лук 1 шт» / «лук 150 г») сводятся в одну строку
   const items = CubIng.merge(entries).map(e => ({ ...e, id: uid(), done: false, haveAll: inPantry(e.name) }));
   // добавленное вручную остаётся: отдельные продукты — строками, добавки к продуктам из рецептов — к тем же продуктам
-  // и сводится с теми же продуктами из рецептов («Яйца» из «Магазина» + «яйцо» из рецепта = одна строка)
+  // и сводится с теми же продуктами из рецептов («Яйца» из «Продуктов» + «яйцо» из рецепта = одна строка)
   if (S.list) for (const old of S.list.items) {
     if (old.done) continue;
     const qty = old.manual ? old.qty : old.extra;
@@ -1117,7 +1117,7 @@ const dishOf = r => DISHES.includes(r.dish) ? r.dish : 'Другое';
 const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
-const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Магазин', list: 'Покупки', settings: 'Настройки' };
+const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Продукты', list: 'Покупки', settings: 'Настройки' };
 let busy = '', err = '', errRaw = '';
 let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'paste' — индикатор в карточке «Свой рецепт»
 let pasteOpen = false, pasteText = '';
@@ -1153,7 +1153,7 @@ const VIEWS = {
   <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Блюдо или ссылка" value="${esc(S.query)}" aria-label="Что приготовить">
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
-${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Магазин» работают без интернета.
+${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Продукты» работают без интернета.
   <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busyAt === 'paste' ? '' : busyBox()}
@@ -1241,7 +1241,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   <input id="an" type="text" enterkeyhint="done" placeholder="Добавить: хлеб, молоко 1 л, яйца 10" aria-label="Добавить продукт">
   <button class="btn">Добавить</button>
 </form>`;
-    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Магазин» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Продукты» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
     const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));
     if (!(hasHome && hasFood)) listSeg = 'all';
     const inSeg = i => listSeg === 'all' || (listSeg === 'home') === isHomeItem(i);
@@ -1289,7 +1289,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
   ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? 'всегда есть дома' : 'отмечено для этого списка'}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
-  <button class="btn" data-go="staples">+ Из магазина</button>
+  <button class="btn" data-go="staples">+ Продукты</button>
   <button class="btn" data-act="copy">Скопировать список</button>
   ${done ? `<button class="btn" data-act="untick">Снять отметки</button>` : ''}
 </div>`;
@@ -1314,7 +1314,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 ${busyBox()}
 ${errBox()}
 </section>
-<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>Магазин</h2>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>Продукты</h2>
 <label class="f">Категории</label>
 <p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
 <div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="Переместить «${esc(c.name)}»: перетащите или стрелки вверх/вниз"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
@@ -1653,7 +1653,7 @@ const ACTS = {
   },
   stdel(id) {
     const it = S.staples.items.find(x => x.id === id);
-    if (!it || !confirm(`Удалить «${it.name}» из «Магазина»?`)) return;
+    if (!it || !confirm(`Удалить «${it.name}» из «Продуктов»?`)) return;
     S.staples.items = S.staples.items.filter(x => x.id !== id);
     delete S.picks[id];
     save(); $('#dlg').close(); render(); toast('Удалено');

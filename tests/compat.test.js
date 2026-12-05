@@ -44,7 +44,7 @@ for (const file of FIXTURES) {
     if (old.list) assert.deepEqual(d.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]),
       old.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]));
     for (const k of ['plan', 'pantry', 'picks']) if (old[k]) assert.deepEqual(d[k], old[k], k);
-    // «Магазин» (staples): до версии 4 миграция дописывает каталог — всё своё должно остаться
+    // «Продукты» (staples): до версии 4 миграция дописывает каталог — всё своё должно остаться
     if (old.staples && (old.dataVersion || 1) >= 4) assert.deepEqual(d.staples, old.staples, 'staples');
     else if (old.staples) {
       for (const c of old.staples.cats) assert.ok(d.staples.cats.some(x => x.id === c.id), `категория «${c.name}»`);
@@ -189,7 +189,7 @@ test('загрузка из файла: данные любой старой в�
   await p.close();
 });
 
-test('миграция 3 → 4: «Магазин» — новые категории и продукты, овощи и крупы на новых местах, своё не теряется', async () => {
+test('миграция 3 → 4: «Продукты» — новые категории и продукты, овощи и крупы на новых местах, своё не теряется', async () => {
   const old = JSON.parse(read('data-3.json'));
   // как у реального пользователя: удалил «Лаваш», добавил своё, переименовать категорию не мог
   old.staples.items = old.staples.items.filter(i => i.name !== 'Лаваш');
@@ -209,7 +209,7 @@ test('миграция 3 → 4: «Магазин» — новые категор
   assert.equal(item('Лаваш'), undefined, 'удалённое пользователем не вернулось');
   assert.equal(item('Фейхоа').cat, 'fruit', 'своё осталось');
   assert.equal(st.items.filter(i => i.name === 'Яйца').length, 1, 'без повторов');
-  // id старых позиций те же — выбранное в «Магазине» не потерялось
+  // id старых позиций те же — выбранное в «Продуктах» не потерялось
   for (const id of Object.keys(old.picks || {})) assert.ok(st.items.some(i => i.id === id), id);
   assert.deepEqual(p.errs, []);
   await p.close();
