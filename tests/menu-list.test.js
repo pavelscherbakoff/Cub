@@ -58,7 +58,7 @@ test('разные записи одного продукта сводятся �
   assert.equal(L['чеснок'].qty, 3);
   assert.equal(L['яйцо'].qty, 3);
   assert.ok(L['лук'].approx, 'шт + г — приблизительно');
-  await go(p, 'search'); await p.click('details.card summary'); await p.fill('#pt', 'Оладьи: мука 200 г'); await p.click('[data-act=parse]'); await idle(p);
+  await go(p, 'recipes'); await p.click('[data-act=addrec]'); await p.fill('#at', 'Оладьи: мука 200 г'); await p.click('[data-act=addparse]'); await idle(p);
   assert.match(prompt, /Уже известные[^\n]*картофель/);
   assert.deepEqual(p.errs, []);
   await p.close();
@@ -121,41 +121,44 @@ test('рецепт по ссылке: url_context, а если не поддер
   }
 });
 
-// Карточка «Свой рецепт» внизу страницы: прокручиваем к ней, как на телефоне
+// «Рецепты» → «+ Добавить рецепт» → ссылка в поле → «Разобрать»
 async function pasteUrl(p, url) {
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 1500; });
-  await p.click('#paste summary');
-  await p.fill('#pt', url);
-  await p.click('[data-act=parse]');
+  if (!(await p.$('#dlg[open] [data-add]'))) { await go(p, 'recipes'); await p.click('[data-act=addrec]'); }
+  await p.fill('#at', url);
+  await p.click('[data-act=addparse]');
 }
+const added = p => p.evaluate(() => window.__cub.add.res);
 const inView = (p, sel) => p.$eval(sel, e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
 
-test('ссылка не открывается (Gemini молчит) — не висит: поиск через Google, ход виден прямо в карточке', async () => {
+test('ссылка не открывается (Gemini молчит) — не висит: поиск через Google, ход виден прямо в окне', async () => {
   const many = Array.from({ length: 6 }, (_, i) => ({ ...PARSED[0], id: 'old' + i, title: 'Старый ' + i }));
   const p = await open({ data: { recipes: [], results: many, settings: { key: 'x' } }, gemini: ({ kind }) =>
     kind === 'url_context' ? HANG : kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…') });
   await p.evaluate(() => {
-    window.scrollTo(0, document.body.scrollHeight);
     // все шаги, которые показал индикатор
     window.__steps = [];
-    new MutationObserver(() => document.querySelectorAll('#main .busy .lbl').forEach(e => {
+    new MutationObserver(() => document.querySelectorAll('.busy .lbl').forEach(e => {
       if (window.__steps.at(-1) !== e.textContent) window.__steps.push(e.textContent);
     })).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
   await pasteUrl(p, 'https://eda.ru/recepty/123');
-  await p.waitForSelector('#paste[open] .busy');
-  assert.equal(await p.$$eval('#main .busy', x => x.length), 1, 'индикатор один — в карточке');
-  assert.match(await p.textContent('#paste .busy'), /Открываю страницу/);
+  await p.waitForSelector('#dlg[open] .busy');
+  assert.equal(await p.$$eval('.busy', x => x.length), 1, 'индикатор один — в окне');
+  assert.match(await p.textContent('#dlg .busy'), /Открываю страницу/);
   await p.waitForTimeout(300);
-  assert.ok(await inView(p, '#paste .busy'), 'индикатор на экране');
+  assert.ok(await inView(p, '#dlg .busy'), 'индикатор на экране');
   await idle(p);
   assert.deepEqual(await p.evaluate(() => window.__steps), ['Открываю страницу через Google…', 'Открываю страницу с рецептом…', 'Страница не открылась за 10 секунд — открываю её через Google…', 'Страница не открылась напрямую — ищу её через Google…', 'Рецепт найден — разбираю ингредиенты…']);
-  const s = await state(p);
-  assert.deepEqual(s.results.map(r => r.title), ['Шарлотка']);
+  assert.deepEqual((await added(p)).map(r => r.title), ['Шарлотка']);
+  assert.equal((await state(p)).results.length, 6, 'результаты поиска не тронуты');
   assert.ok(p.calls.some(c => c.includes('url_context→hang')) && p.calls.some(c => c.includes('google_search→200')), p.calls.join(', '));
   await p.waitForTimeout(500);
-  assert.ok(await inView(p, 'article.card'), 'после разбора виден результат');
-  assert.equal(await p.inputValue('#pt'), 'https://eda.ru/recepty/123', 'ссылка в поле не пропала');
+  assert.ok(await inView(p, '#dlg .acard'), 'после разбора виден результат');
+  assert.equal(await p.inputValue('#at'), 'https://eda.ru/recepty/123', 'ссылка в поле не пропала');
+  await p.click('#dlg [data-act=addsave]');
+  assert.equal(await p.$('#dlg[open]'), null, 'сохранили — окно закрылось');
+  assert.deepEqual((await state(p)).recipes.map(r => r.title), ['Шарлотка']);
   assert.deepEqual(p.errs, []);
   await p.close();
 });
@@ -164,10 +167,10 @@ test('Gemini не отвечает совсем — понятная ошибк�
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await pasteUrl(p, 'https://eda.ru/recepty/123');
   await idle(p);
-  assert.match(await p.textContent('#paste .err'), /Не удалось прочитать рецепт по этой ссылке/);
-  assert.match(await p.textContent('#paste .err details'), /Открыть с телефона через Google Переводчик: не открылась[\s\S]*Открыть страницу: нет ответа[\s\S]*Открыть через Google Переводчик: нет ответа[\s\S]*Найти страницу через Google: нет ответа[\s\S]*Найти рецепт по названию: нет ответа/, 'в подробностях видно, что пробовали');
-  assert.equal(await p.$$eval('#main .err', x => x.length), 1);
-  assert.ok(await p.$eval('[data-act=parse]', b => !b.disabled));
+  assert.match(await p.textContent('#dlg .err'), /Не удалось прочитать рецепт по этой ссылке/);
+  assert.match(await p.textContent('#dlg .err details'), /Открыть с телефона через Google Переводчик: не открылась[\s\S]*Открыть страницу: нет ответа[\s\S]*Открыть через Google Переводчик: нет ответа[\s\S]*Найти страницу через Google: нет ответа[\s\S]*Найти рецепт по названию: нет ответа/, 'в подробностях видно, что пробовали');
+  assert.equal(await p.$$eval('.err', x => x.length), 1);
+  assert.ok(await p.$eval('[data-act=addparse]', b => !b.disabled));
   assert.deepEqual(p.errs, []);
   await p.close();
 });
@@ -192,9 +195,9 @@ test('телефон сам открывает страницу через Googl
   await idle(p);
   assert.deepEqual(p.calls.filter(c => c !== 'list').map(c => c.replace(/^[^/]+\//, '')), ['json→200'], 'Gemini только разбирает текст: ' + p.calls.join(', '));
   assert.match(prompt, /Название: Пельмени классические[\s\S]*- Мука — 500 г[\s\S]*1\. Замесить тесто\.\n2\. Слепить пельмени\./);
-  const r = (await state(p)).results[0];
+  const r = (await added(p))[0];
   assert.deepEqual([r.title, r.url, r.source], ['Пельмени классические', MN, 'menunedeli.ru']);
-  assert.match(await p.textContent('#main .hint'), /Прочитано по ссылке/);
+  assert.match(await p.textContent('#dlg'), /Прочитано по ссылке/);
   assert.deepEqual(p.errs, []);
   await p.close();
 });
@@ -219,7 +222,7 @@ test('без разметки — видимый текст страницы; П
   await pasteUrl(q, MN);
   await idle(q);
   assert.ok(q.calls.some(c => c.includes('url_context→200')), q.calls.join(', '));
-  assert.equal((await state(q)).results[0].title, 'Шарлотка');
+  assert.equal((await added(q))[0].title, 'Шарлотка');
   assert.deepEqual(q.errs, []);
   await q.close();
 });
@@ -237,11 +240,11 @@ test('страница не открылась за 10 с — читаем её 
   await pasteUrl(p, URL_);
   await idle(p);
   assert.deepEqual(opened, ['direct', 'proxy']);
-  const r = (await state(p)).results[0];
+  const r = (await added(p))[0];
   assert.equal(r.title, 'Пельмени классические');
   assert.equal(r.url, URL_, 'ссылка — на исходную страницу, не на прокси');
   assert.equal(r.source, 'menunedeli.ru');
-  assert.match(await p.textContent('#main .hint'), /Прочитано по ссылке/);
+  assert.match(await p.textContent('#dlg'), /Прочитано по ссылке/);
   // адрес прокси собран правильно
   assert.equal(await p.evaluate(u => window.__cub.googleProxy(u), 'https://my-site.example.ru/r/1?x=2'),
     'https://my--site-example-ru.translate.goog/r/1?x=2&_x_tr_sl=auto&_x_tr_tl=ru&_x_tr_hl=ru');
@@ -263,11 +266,11 @@ test('сайт не пускает Gemini (как menunedeli.ru) — рецеп�
   await pasteUrl(p, URL_);
   await idle(p);
   assert.ok(prompts.some(t => /не открывается[\s\S]*сначала на сайте menunedeli\.ru/.test(t)), 'ищем по названию на том же сайте');
-  const r = (await state(p)).results[0];
+  const r = (await added(p))[0];
   assert.equal(r.title, 'Пельмени классические');
   assert.equal(r.url, 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/MN', 'ссылка — на найденную страницу');
   assert.equal(r.source, 'menunedeli.ru');
-  assert.match(await p.textContent('#main .hint'), /найден через Google по названию/);
+  assert.match(await p.textContent('#dlg'), /найден через Google по названию/);
   assert.deepEqual(p.errs, []);
   await p.close();
 });
@@ -277,7 +280,7 @@ test('по ссылке кончился лимит — попытки прек�
     kind === 'url_context' ? HANG : fail(429, 'You exceeded your current quota') });
   await pasteUrl(p, 'https://menunedeli.ru/recipe/x/');
   await idle(p);
-  const e = await p.textContent('#paste .err');
+  const e = await p.textContent('#dlg .err');
   assert.match(e, /не открылась, а дальше закончился бесплатный лимит Gemini/);
   assert.doesNotMatch(e, /Найти рецепт по названию/, 'после лимита дальше не пробуем');
   assert.equal(p.calls.filter(c => c.includes('google_search')).length, 2, 'одна попытка поиска на двух моделях: ' + p.calls.join(', '));
@@ -290,7 +293,7 @@ test('долгий разбор можно отменить', async () => {
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
   await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button');
   await p.waitForSelector('#main .busy');
-  assert.ok(!(await p.$('#paste .busy')), 'из поиска индикатор — сверху');
+  assert.ok(!(await p.$('#dlg[open]')), 'из поиска индикатор — сверху, без окна');
   await p.click('#main .busy [data-act=cancelrun]');
   await idle(p);
   assert.equal(await p.$('#main .err'), null, 'отмена — не ошибка');
@@ -299,11 +302,14 @@ test('долгий разбор можно отменить', async () => {
   await p.close();
 });
 
-test('«Поделиться» с Android открывает разбор ссылки', async () => {
+test('«Поделиться» с Android открывает «Новый рецепт» на «Рецептах» и разбирает ссылку', async () => {
   const p = await open({ data: { recipes: [], view: 'list', settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('Шарлотка…'),
     url: APP + '?title=Шарлотка&text=' + encodeURIComponent('Смотри рецепт https://eda.ru/sharlotka-123') });
   await idle(p);
-  assert.equal((await state(p)).results[0].title, 'Шарлотка');
+  assert.equal((await state(p)).view, 'recipes');
+  assert.equal(await p.inputValue('#dlg #at'), 'https://eda.ru/sharlotka-123');
+  assert.equal((await added(p))[0].title, 'Шарлотка');
+  assert.ok(await p.isVisible('#dlg [data-act=addsave]'));
   assert.ok(!p.url().includes('?'), 'параметры убраны из адреса');
   assert.deepEqual(p.errs, []);
   await p.close();
@@ -362,6 +368,68 @@ test('клавиатура не закрывает окно: шторка вст
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(300);
   assert.notEqual(await p.evaluate(() => getComputedStyle(document.querySelector('.tabs')).display), 'none');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('рецепт вручную, без Gemini: продукты по строке, ложки и «по вкусу», категория по названию', async () => {
+  const p = await open({ data: { recipes: [], view: 'recipes', settings: { key: '' } } });
+  await p.click('[data-act=addrec]');
+  assert.equal(await p.getAttribute('#dlg [data-act=addmode][data-k=manual]', 'aria-selected'), 'true', 'без ключа сразу «Вручную»');
+  await p.click('[data-act=addmanual]');
+  assert.equal(await p.$eval('#dlg', d => d.open), true, 'без названия не сохраняется');
+  await p.fill('#mt', 'Бабушкины сырники');
+  await p.fill('#ms', '3');
+  await p.fill('#mi', '- Творог 500 г\nЯйца — 2\n2. Мука 4 ст. л.\n1,5 стакана молока\nСоль по вкусу\nМасло для жарки');
+  // переключение туда и обратно не теряет введённое
+  await p.click('[data-act=addmode][data-k=paste]');
+  assert.match(await p.textContent('#dlg .note'), /нужен бесплатный ключ Gemini/);
+  assert.ok(await p.$eval('[data-act=addparse]', b => b.disabled));
+  await p.click('[data-act=addmode][data-k=manual]');
+  assert.equal(await p.inputValue('#mt'), 'Бабушкины сырники');
+  await p.fill('#mp', '1. Смешать\n2. Обжарить');
+  await p.click('[data-act=addmanual]');
+  assert.equal(await p.$eval('#dlg', d => d.open), false);
+  const r = (await state(p)).recipes[0];
+  assert.deepEqual([r.title, r.dish, r.servings], ['Бабушкины сырники', 'Завтраки', 3]);
+  assert.deepEqual(r.ingredients.map(i => [i.name, i.qty, i.unit, i.note]), [
+    ['творог', 500, 'г', ''], ['яйца', 2, 'шт', ''], ['мука', 60, 'мл', ''], ['молока', 375, 'мл', ''], ['соль', 0, 'по вкусу', ''], ['масло', 0, 'по вкусу', 'для жарки']]);
+  assert.deepEqual(r.steps, ['Смешать', 'Обжарить']);
+  assert.equal(r.ingredients[0].cat, 'Молочное и яйца');
+  assert.match(await p.textContent('#main'), /Бабушкины сырники/);
+  // окно открывается чистым
+  await p.click('[data-act=addrec]');
+  assert.equal(await p.inputValue('#mt'), '');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('«Добавить рецепт» на пустых «Рецептах»; в «Поиске» больше нет карточки «Свой рецепт», длинный текст в поиске разбирается', async () => {
+  const p = await open({ data: { recipes: [], view: 'recipes', settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json' ? ok(JSON.stringify(PARSED)) : ok('[]') });
+  assert.ok(await p.isVisible('#main [data-act=addrec]'));
+  await go(p, 'search');
+  assert.equal(await p.$('#paste, #pt'), null);
+  await p.fill('#q', 'Шарлотка: яйца 4 шт, сахар 1 стакан, мука 1 стакан, яблоки 4 шт. Взбить яйца с сахаром, добавить муку, выложить яблоки.');
+  await p.click('#sf button');
+  await idle(p);
+  assert.ok(p.calls.every(c => !c.includes('google_search')), 'не поиск: ' + p.calls.join(', '));
+  assert.equal((await state(p)).resultsInfo.from, 'text');
+  assert.match(await p.textContent('#main'), /Разобрано из текста/);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('окно «Новый рецепт» закрыли во время разбора — разбор отменён', async () => {
+  const p = await open({ data: { recipes: [], view: 'recipes', settings: { key: 'x' } }, gemini: () => HANG });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
+  await p.click('[data-act=addrec]');
+  await p.fill('#at', 'Оладьи: мука 200 г, кефир 500 мл');
+  await p.click('[data-act=addparse]');
+  await p.waitForSelector('#dlg .busy');
+  await p.keyboard.press('Escape');
+  await idle(p);
+  assert.equal(await p.$('.busy'), null);
+  assert.equal(await p.$('.err'), null, 'отмена — не ошибка');
   assert.deepEqual(p.errs, []);
   await p.close();
 });

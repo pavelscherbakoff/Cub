@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 36;
+const VERSION = 37;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -305,7 +305,7 @@ function explain(status, msg) {
   if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
   if (status === 404) return 'Ни одна из моделей Gemini не найдена. Нажмите «Проверить ключ» в настройках и очистите поле «Модель».';
   if (status === 503 || status === 500) return 'Серверы Gemini сейчас перегружены (все модели). Попробуйте через пару минут.';
-  if (status === 'timeout') return 'Gemini слишком долго не отвечает. Попробуйте ещё раз; если это ссылка — откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».';
+  if (status === 'timeout') return 'Gemini слишком долго не отвечает. Попробуйте ещё раз; если это ссылка — откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».';
   if (status === -1) return 'Gemini вернул пустой ответ. Попробуйте переформулировать запрос.';
   return `Ошибка Gemini (${status}).`;
 }
@@ -475,7 +475,7 @@ async function importUrl(url) {
       // лимит исчерпан: дальнейшие попытки только тратят его — говорим об этом прямо
       if (e.status === 429) {
         const q = new Error((log.length > 1 ? 'Страница по ссылке не открылась, а дальше закончился бесплатный лимит Gemini. ' : '')
-          + e.message + ' Пока можно открыть страницу, скопировать текст рецепта и вставить его в поле «Свой рецепт» — разбор текста тоже тратит лимит, но один запрос.');
+          + e.message + ' Пока можно открыть страницу, скопировать текст рецепта и вставить его в «Рецепты» → «Добавить рецепт» — разбор текста тоже тратит лимит, но один запрос.');
         q.raw = log.join('\n');
         throw q;
       }
@@ -524,7 +524,7 @@ async function importUrl(url) {
     similar = !!text;
   }
   if (!text) {
-    const e = new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в поле «Свой рецепт».');
+    const e = new Error('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».');
     e.raw = log.join('\n');
     throw e;
   }
@@ -1152,8 +1152,10 @@ const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Продукты', list: 'Покупки', settings: 'Настройки' };
 let busy = '', err = '', errRaw = '';
-let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'paste' — индикатор в карточке «Свой рецепт»
-let pasteOpen = false, pasteText = '';
+let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'add' — индикатор в окне «Новый рецепт»
+// Окно «Новый рецепт» (вкладка «Рецепты»): mode — 'paste' (текст или ссылка, разбирает Gemini) | 'manual' (вручную, без Gemini).
+// res — разобранные рецепты, ждут «Сохранить»; m — поля ручного ввода. В данных не хранится.
+let addSt = { mode: 'paste', text: '', res: [], info: null, m: { title: '', dish: '', servings: '', ings: '', steps: '' } };
 const busyBox = () => busy ? `<div class="busy" aria-live="polite"><span class="spin"></span><span class="lbl">${esc(busy)}</span><span class="sec">${busySec()}</span>
   <button class="btn sm" data-act="cancelrun" type="button">Отменить</button></div>` : '';
 const busySec = () => { const s = Math.round((Date.now() - busyStart) / 1000); return s >= 3 ? `${s} с` : ''; };
@@ -1161,7 +1163,7 @@ const busySec = () => { const s = Math.round((Date.now() - busyStart) / 1000); r
 function step(label) {
   if (!busy) return;
   busy = label;
-  document.querySelectorAll('#main .busy .lbl').forEach(e => { e.textContent = label; });
+  document.querySelectorAll('.busy .lbl').forEach(e => { e.textContent = label; });
 }
 
 function errBox() {
@@ -1189,8 +1191,8 @@ const VIEWS = {
 ${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Продукты» работают без интернета.
   <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
-${busyAt === 'paste' ? '' : busyBox()}
-${busyAt === 'paste' ? '' : errBox()}
+${busyAt === 'add' ? '' : busyBox()}
+${busyAt === 'add' ? '' : errBox()}
 ${S.results.length && S.resultsInfo && !busy ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' })[S.resultsInfo.from] || (S.resultsInfo.pasted ? 'Разобрано' : S.resultsInfo.web ? 'Найдено в интернете' : 'Поиск Google сейчас недоступен (лимит), поэтому рецепты предложил сам Gemini — без ссылок на сайты')} · ${esc(S.resultsInfo.model)}</p>` : ''}
 ${S.results.map(r => `
 <article class="card">
@@ -1202,19 +1204,16 @@ ${S.results.map(r => `
     ? `<button class="btn" disabled>✓ Сохранено</button>`
     : `<button class="btn primary" data-act="save" data-id="${r.id}">Сохранить</button>`}${siteLink(r)}</div>
 </article>`).join('')}
-${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома, — Gemini найдёт рецепты в интернете. Или вставьте ссылку на понравившийся рецепт.</div>` : ''}
-<details class="card" id="paste"${pasteOpen || busyAt === 'paste' ? ' open' : ''}><summary>Свой рецепт: ссылка или текст</summary>
-  <p class="hint">Вставьте ссылку на страницу с рецептом — Gemini прочитает её сам. Или скопируйте текст рецепта с сайта или из сообщения.
-  На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
-  <textarea id="pt" placeholder="https://… или текст рецепта со списком ингредиентов">${esc(pasteText)}</textarea>
-  <div class="row"><button class="btn primary" data-act="parse" ${busy ? 'disabled' : ''}>Разобрать</button></div>
-  ${busyAt === 'paste' ? busyBox() + errBox() : ''}
-</details>`;
+${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем готовить?</b>Напишите блюдо или продукты, которые есть дома, — Gemini найдёт рецепты в интернете. Или вставьте ссылку на понравившийся рецепт.</div>
+<p class="hint" style="text-align:center">Свой рецепт — текстом или вручную — добавляется на вкладке <a href="#" data-go="recipes">«Рецепты»</a>.</p>` : ''}`;
   },
 
   recipes() {
-    if (!S.recipes.length) return `<div class="empty"><b>Пока нет рецептов</b>Найдите блюда на вкладке «Поиск» и нажмите «Сохранить».</div><button class="btn primary wide" data-go="search">Искать рецепты</button>`;
-    return `<p class="hint">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>` +
+    const add = '<button class="btn wide" data-act="addrec">+ Добавить рецепт</button>';
+    if (!S.recipes.length) return `<div class="empty"><b>Пока нет рецептов</b>Найдите блюда на вкладке «Поиск» и нажмите «Сохранить» — или добавьте свой рецепт: ссылкой, текстом из сообщения или вручную.</div>
+<div class="row" style="flex-direction:column;gap:10px"><button class="btn primary wide" data-go="search">Искать рецепты</button>${add}</div>`;
+    return `<div class="row" style="justify-content:space-between;align-items:center;margin:4px 0 8px"><p class="hint" style="margin:0">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>
+<button class="btn sm" data-act="addrec">+ Добавить</button></div>` +
       byDish().map(([cat, list]) => `<h2 class="cat">${esc(cat)} · ${list.length}</h2>` + list.map(r => `
 <div class="item" data-act="open" data-id="${r.id}" role="button" tabindex="0">
   <div class="t"><b>${esc(r.title)}</b><small>${portions(r.servings)} · ${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}${S.menu[r.id] ? ' · в меню' : ''}</small></div>
@@ -1420,12 +1419,72 @@ function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v));
   $('#main').innerHTML = VIEWS[v]();
   fillBackups();
+  if ($('#dlg').open && $('#dlg [data-add]')) openAdd();
 }
 function go(v) {
   const from = S.view;
   if (v === 'staples' && from !== 'staples') { stOpen = ''; stShow = 'all'; }
   S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render(); window.scrollTo(0, 0);
   if (window.CubUI) CubUI.onGo(from, v);
+}
+
+// ---------- Новый рецепт: текст/ссылка (Gemini) или вручную ----------
+// Ручной ввод: продукты по строке — «Мука 250 г», «Яйца — 3», «1,5 кг картофеля», «Соль по вкусу»
+const TASTE_RE = /[\s,—–-]*(по вкусу|для подачи|для жарки|по желанию|щепотка|щепотку)\s*$/i;
+function manualRecipe(m) {
+  const lines = t => String(t || '').split('\n').map(s => s.replace(/^\s*(?:[-•*·—–]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  const ingredients = lines(m.ings).map(l => {
+    const tm = l.match(TASTE_RE);
+    const base = (tm ? l.slice(0, tm.index) : l)
+      .replace(/(^|\s)(ст|ч)\.?\s*л\.?(?=\s|$)/gi, '$1$2л').replace(/(^|\s)стакан[а-я]*/gi, '$1стакан');
+    const p = parseManual(base);
+    const note = tm && !/по вкусу/i.test(tm[1]) ? tm[1].toLowerCase() : '';
+    return { name: p.name, qty: p.qty, unit: p.unit, note, cat: guessCat(p.name) };
+  });
+  const r = cleanRecipe({ title: m.title, dish: m.dish, servings: m.servings, ingredients, steps: lines(m.steps), source: '', url: '' });
+  return r;
+}
+function openAdd() {
+  const d = $('#dlg'), a = addSt, noKey = !S.settings.key, mine = busyAt === 'add';
+  const m = a.m, F = (id, k) => esc(m[k] || '');
+  const seg = `<div class="seg" role="tablist" aria-label="Как добавить">${[['paste', 'Текст или ссылка'], ['manual', 'Вручную']].map(([k, l]) =>
+    `<button role="tab" aria-selected="${a.mode === k}" class="${a.mode === k ? 'on' : ''}" data-act="addmode" data-k="${k}" ${busy && mine ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const results = a.res.map((r, i) => `
+<article class="card acard">
+  <h3>${esc(r.title)}</h3>
+  ${metaLine(r)}
+  <details open><summary>Ингредиенты (${r.ingredients.length})</summary>${ingList(r.ingredients)}</details>
+  ${r.steps.length ? `<details><summary>Как готовить</summary><ol>${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
+  <div class="row">${isSaved(r) ? '<button class="btn" disabled>✓ Сохранено</button>' : `<button class="btn primary" data-act="addsave" data-id="${i}">Сохранить</button>`}</div>
+</article>`).join('');
+  const info = a.info && a.res.length ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' })[a.info.from] || 'Разобрано'} · ${esc(a.info.model || '')}</p>` : '';
+  const paste = `
+  ${noKey ? `<div class="note">Чтобы разобрать текст или ссылку, нужен бесплатный ключ Gemini. <a href="#" data-act="addkey">Открыть настройки</a>. Без ключа рецепт можно ввести вручную.</div>` : ''}
+  <p class="hint">Ссылка на страницу с рецептом или текст рецепта с сайта или из сообщения. На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
+  <textarea id="at" placeholder="https://… или текст рецепта со списком ингредиентов">${esc(a.text)}</textarea>
+  <div class="row"><button class="btn primary" data-act="addparse" ${busy || noKey ? 'disabled' : ''}>Разобрать</button><button class="btn" data-act="close">Закрыть</button></div>
+  ${mine ? busyBox() + errBox() : ''}
+  ${info}${results}`;
+  const manual = `
+  <label class="f" for="mt">Название</label>
+  <input id="mt" type="text" autocomplete="off" value="${F('mt', 'title')}" placeholder="Например: бабушкины сырники">
+  <div class="row" style="gap:10px;margin-top:0">
+    <div style="flex:2;min-width:0"><label class="f" for="md">Категория</label>
+      <select id="md"><option value="">По названию</option>${DISHES.map(c => `<option${c === m.dish ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+    <div style="flex:1;min-width:0"><label class="f" for="ms">Порций</label>
+      <input id="ms" type="text" inputmode="numeric" autocomplete="off" value="${F('ms', 'servings')}" placeholder="4"></div>
+  </div>
+  <label class="f" for="mi">Продукты — по одному в строке</label>
+  <textarea id="mi" placeholder="Творог 500 г&#10;Яйца 2 шт&#10;Мука 4 ст. л.&#10;Соль по вкусу">${F('mi', 'ings')}</textarea>
+  <label class="f" for="mp">Как готовить <small class="q">— необязательно, шаг в строке</small></label>
+  <textarea id="mp" placeholder="Смешать творог с яйцами&#10;Обжарить с двух сторон">${F('mp', 'steps')}</textarea>
+  <div class="row"><button class="btn primary" data-act="addmanual">Сохранить</button><button class="btn" data-act="close">Отмена</button></div>`;
+  d.innerHTML = `<div class="dlg" data-add>
+  <h3 tabindex="-1" autofocus>Новый рецепт</h3>
+  ${seg}
+  ${a.mode === 'manual' ? manual : paste}
+</div>`;
+  if (!d.open) d.showModal();
 }
 
 function openRecipe(id) {
@@ -1535,9 +1594,10 @@ async function run(label, fn, at = '') {
   const ctl = runCtl = new AbortController();
   render();
   const show = sel => { const e = $(sel); if (e) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
-  show('#main .busy');
+  const box = at === 'add' ? '#dlg' : '#main';
+  show(box + ' .busy');
   clearInterval(busyTick);
-  busyTick = setInterval(() => document.querySelectorAll('#main .busy .sec').forEach(e => { e.textContent = busySec(); }), 1000);
+  busyTick = setInterval(() => document.querySelectorAll('.busy .sec').forEach(e => { e.textContent = busySec(); }), 1000);
   let ok = false;
   try { await fn(); ok = true; }
   catch (e) { if (!(e instanceof Cancelled)) { err = e.message || String(e); errRaw = e.raw || ''; } }
@@ -1545,8 +1605,8 @@ async function run(label, fn, at = '') {
   if (runCtl === ctl) runCtl = null;
   busy = ''; save(); render();
   // результат или ошибка появляются там, куда смотрит пользователь
-  if (ok && at === 'paste' && S.view === 'search') show('#main article.card');
-  else if (err) show('#main .err');
+  if (ok && at === 'add') show('#dlg .acard');
+  else if (err) show(box + ' .err');
   if (!ok) busyAt = at; // ошибка остаётся рядом с полем, откуда начали
   else busyAt = '';
 }
@@ -1559,11 +1619,32 @@ const ACTS = {
       save(); render(); toast('Рецепт сохранён');
     }
   },
-  parse() {
-    const t = $('#pt').value.trim();
+  addrec() { err = ''; errRaw = ''; if (!busy) busyAt = ''; if (!S.settings.key && !addSt.text) addSt.mode = 'manual'; openAdd(); },
+  addmode(_, el) { addSt.mode = el.dataset.k; openAdd(); },
+  addkey() { $('#dlg').close(); go('settings'); },
+  addparse() {
+    const t = ($('#at') || {}).value ? $('#at').value.trim() : '';
     if (!t) return toast('Вставьте ссылку или текст рецепта');
-    pasteText = t; pasteOpen = true;
-    parseInput(t, 'paste');
+    if (!S.settings.key) return toast('Нужен ключ Gemini — или введите рецепт вручную');
+    addSt.text = t;
+    parseInput(t, 'add');
+  },
+  addsave(i) {
+    const r = addSt.res[+i];
+    if (!r || isSaved(r)) return;
+    S.recipes.unshift({ ...r, dish: DISHES.includes(r.dish) ? r.dish : guessDish(String(r.title || '')), added: Date.now() });
+    save();
+    if (addSt.res.every(isSaved)) { addSt.text = ''; addSt.res = []; addSt.info = null; $('#dlg').close(); }
+    render(); toast('Рецепт сохранён');
+  },
+  addmanual() {
+    const m = addSt.m;
+    if (!m.title.trim()) { toast('Напишите название'); return $('#mt') && $('#mt').focus(); }
+    const r = manualRecipe(m);
+    if (!r.ingredients.length) { toast('Добавьте хотя бы один продукт'); return $('#mi') && $('#mi').focus(); }
+    S.recipes.unshift({ ...r, added: Date.now() });
+    addSt.m = { title: '', dish: '', servings: '', ings: '', steps: '' };
+    save(); $('#dlg').close(); render(); toast('Рецепт сохранён');
   },
   cancelrun() { if (runCtl) runCtl.abort(); },
   open: openRecipe,
@@ -1829,21 +1910,35 @@ function parseInput(t, at = '') {
     return run('Читаю рецепт по ссылке… Обычно это 10–30 секунд.', async () => {
       const { res, similar } = await importUrl(m[0]);
       if (!res.length) throw new Error('На странице не нашлось рецепта с ингредиентами.');
-      S.results = res;
-      S.resultsInfo = { model: lastModel, from: similar ? 'similar' : 'url' };
+      done(res, similar ? 'similar' : 'url');
     }, at);
   }
   return run('Разбираю рецепт…', async () => {
     const res = await structure(t);
     if (!res.length) throw new Error('В тексте не нашлось рецепта с ингредиентами.');
-    S.results = res;
-    S.resultsInfo = { model: lastModel, from: 'text' };
+    done(res, 'text');
   }, at);
+  function done(res, from) {
+    if (at === 'add') { addSt.res = res; addSt.info = { model: lastModel, from }; }
+    else { S.results = res; S.resultsInfo = { model: lastModel, from }; }
+  }
 }
 
-// карточка «Свой рецепт» остаётся открытой после перерисовки
-document.addEventListener('toggle', e => { if (e.target.id === 'paste') pasteOpen = e.target.open; }, true);
-document.addEventListener('input', e => { if (e.target.id === 'pt') pasteText = e.target.value; });
+// поля окна «Новый рецепт» переживают перерисовку
+const ADD_FIELDS = { at: 'text', mt: 'title', md: 'dish', ms: 'servings', mi: 'ings', mp: 'steps' };
+const addInput = e => {
+  const k = ADD_FIELDS[e.target.id];
+  if (!k || !e.target.closest('[data-add]')) return;
+  if (k === 'text') addSt.text = e.target.value; else addSt.m[k] = e.target.value;
+};
+document.addEventListener('input', addInput);
+document.addEventListener('change', addInput);
+// окно закрыли, пока Gemini разбирает, — разбор больше не нужен
+$('#dlg').addEventListener('close', () => {
+  if (!$('#dlg [data-add]')) return;
+  if (busy && busyAt === 'add' && runCtl) runCtl.abort();
+  $('#dlg').innerHTML = ''; // без старого индикатора и ошибки в закрытом окне
+});
 
 document.addEventListener('submit', e => {
   if (e.target.id === 'af') { e.preventDefault(); return addManual($('#an').value); }
@@ -1853,7 +1948,7 @@ document.addEventListener('submit', e => {
   if (!q) return;
   S.query = q;
   $('#q').blur();
-  if (URL_RE.test(q)) return parseInput(q);
+  if (URL_RE.test(q) || q.length >= 100) return parseInput(q); // ссылка или вставленный текст рецепта
   busyAt = '';
   run('Ищу рецепты в интернете… Обычно это 10–30 секунд.', async () => {
     const { res, web, model } = await findRecipes(q);
@@ -1889,12 +1984,11 @@ offerBackup().catch(() => {});
   const shared = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ').trim();
   if (shared) {
     history.replaceState(null, '', location.pathname);
-    S.view = 'search';
+    S.view = 'recipes';
     const m = shared.match(URL_RE);
-    if (m) S.query = m[0];
-    render();
-    if (S.settings.key) parseInput(m ? m[0] : shared);
-    else { err = 'Чтобы разобрать присланный рецепт, добавьте ключ Gemini в настройках.'; render(); }
+    addSt.mode = 'paste'; addSt.text = m ? m[0] : shared;
+    render(); openAdd();
+    if (S.settings.key) parseInput(addSt.text, 'add');
   }
 }
 
@@ -1912,5 +2006,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
-window.__cub = { backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
+window.__cub = { get add() { return addSt; }, manualRecipe, backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
 }
