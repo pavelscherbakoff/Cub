@@ -150,3 +150,20 @@ test('на телефоне: меню по долгому нажатию не з
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+test('переход на соседний экран не расширяет страницу (нижнее меню не пропадает при переходе вправо)', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, touch: true });
+  for (const [a, b] of [['search', 'recipes'], ['recipes', 'search'], ['menu', 'staples']]) {
+    await go(p, a); await p.waitForTimeout(400);
+    const [sw, cw, cls] = await p.evaluate(async v => {
+      document.querySelector(`.tabs [data-go=${v}]`).click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const e = document.scrollingElement; return [e.scrollWidth, e.clientWidth, document.querySelector('#main').className];
+    }, b);
+    assert.match(cls, /in-[lr]/, 'анимация идёт');
+    assert.equal(sw, cw, `${a} → ${b}: ширина страницы не больше экрана`);
+    assert.ok(await p.isVisible('.tabs'));
+  }
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
