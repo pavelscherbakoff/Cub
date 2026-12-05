@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 41;
+const VERSION = 42;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -188,7 +188,8 @@ let toastT;
 // undo — необязательная функция для кнопки «Вернуть»
 function toast(msg, undo) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.textContent = '';
+  const m = document.createElement('span'); m.className = 'msg'; m.textContent = msg; t.append(m);
   t.classList.toggle('act', !!undo);
   if (undo) {
     const b = document.createElement('button');
@@ -1879,10 +1880,17 @@ const ACTS = {
     save(); render(); toast('Убрано из «всегда есть дома»');
   },
   delitem(id) {
-    const i = S.list.items.find(x => x.id === id);
-    S.list.items = S.list.items.filter(x => x.id !== id);
+    const at = S.list.items.findIndex(x => x.id === id);
+    if (at < 0) return;
+    const i = S.list.items[at];
+    S.list.items.splice(at, 1);
     if ($('#dlg').open) $('#dlg').close();
-    save(); render(); toast(i ? `Удалено: ${cap(i.name)}` : 'Удалено');
+    save(); render();
+    toast(`Удалено: ${cap(i.name)}`, () => {
+      if (!S.list || S.list.items.some(x => x.id === id)) return;
+      S.list.items.splice(Math.min(at, S.list.items.length), 0, i);
+      save(); render();
+    });
   },
   untick() { S.list.items.forEach(i => { i.done = false; }); save(); render(); },
   async copy() {

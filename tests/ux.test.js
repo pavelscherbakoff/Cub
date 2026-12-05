@@ -104,3 +104,29 @@ test('окно с начатым вводом не закрывается кас
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+test('длинное уведомление с «Вернуть» помещается в экран, кнопка — внутри', async () => {
+  const p = await open({ data: { recipes: [], view: 'list', settings: { key: 'x' } } });
+  await p.fill('#an', 'Туалетная бумага трёхслойная с ароматом лаванды, большая упаковка'); await p.press('#an', 'Enter');
+  await p.evaluate(() => window.CubApp.toast('Удалено: Туалетная бумага трёхслойная с ароматом лаванды, большая упаковка', () => {}));
+  const [t, b, w] = await p.evaluate(() => [document.querySelector('#toast').getBoundingClientRect().toJSON(), document.querySelector('#toast button').getBoundingClientRect().toJSON(), innerWidth]);
+  assert.ok(t.left >= 0 && t.right <= w, `уведомление в пределах экрана: ${t.left}…${t.right} / ${w}`);
+  assert.ok(b.left >= t.left && b.right <= t.right && b.top >= t.top && b.bottom <= t.bottom, '«Вернуть» внутри уведомления');
+  assert.ok(t.width > w * 0.8, 'длинное — почти во всю ширину');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('крестик в «Покупках» удаляет с «Вернуть»', async () => {
+  const p = await open({ data: { recipes: [], view: 'list', settings: { key: 'x' } } });
+  for (const t of ['хлеб', 'Средство для мытья посуды с алоэ']) { await p.fill('#an', t); await p.press('#an', 'Enter'); }
+  await p.click('.buy:has-text("посуды") [data-act=delitem]');
+  assert.equal((await state(p)).list.items.length, 1);
+  await p.waitForSelector('#toast.show.act');
+  const [t, b] = await p.evaluate(() => [document.querySelector('#toast').getBoundingClientRect().right, document.querySelector('#toast button').getBoundingClientRect().right]);
+  assert.ok(b <= t, '«Вернуть» внутри уведомления');
+  await p.click('#toast button');
+  assert.deepEqual((await state(p)).list.items.map(i => i.name), ['хлеб', 'средство для мытья посуды с алоэ']);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

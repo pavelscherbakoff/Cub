@@ -227,13 +227,15 @@ dialog[open]{animation:pop .2s ease-out}
 .dlg ol li{margin:6px 0}
 
 /* Уведомление (может быть с кнопкой «Вернуть») */
-#toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translate(-50%,8px);
+/* по центру и не шире экрана: длинный текст переносится, «Вернуть» всегда внутри */
+#toast{position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:520px;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateY(8px);
   display:flex;align-items:center;gap:12px;background:#1d242d;color:#fff;
   padding:10px 16px;border-radius:14px;font-size:15px;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;z-index:30;box-shadow:0 10px 30px -10px rgba(0,0,0,.5)}
-#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.show{opacity:1;transform:none}
+#toast .msg{flex:1;min-width:0;overflow-wrap:anywhere}
 #toast.act{pointer-events:auto}
-#toast button{border:0;background:none;color:#a9cdf2;font-weight:700;padding:6px 2px;cursor:pointer;white-space:nowrap}
+#toast button{flex:none;border:0;background:none;color:#a9cdf2;font-weight:700;padding:6px 2px;cursor:pointer;white-space:nowrap}
 
 .tag{background:var(--soft);color:var(--accent);border-radius:7px;padding:1px 7px;font-weight:600;font-size:13px}
 .plan{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;min-height:52px;border-bottom:1px solid var(--line)}
