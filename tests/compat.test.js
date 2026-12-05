@@ -125,3 +125,56 @@ test('данные от более новой версии: старая коп�
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+// Перенос на другой телефон: «Сохранить в файл» → «Загрузить из файла»
+const loadFile = async (p, text) => {
+  p.once('dialog', d => d.accept());
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-act=importfile]')]);
+  await chooser.setFiles({ name: 'korzinka.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+};
+
+test('перенос данных файлом: всё, кроме ключа, переезжает; старый телефон → новый', async () => {
+  const old = await open({ data: read(`data-${DATA_VERSION}.json`) });
+  const before = await state(old);
+  const file = await old.evaluate(() => window.__cub.exportData());
+  assert.equal(file.app, 'korzinka');
+  assert.equal(file.data.settings.key, '', 'ключ Gemini в файл не попадает');
+  await go(old, 'settings');
+  const [dl] = await Promise.all([old.waitForEvent('download'), old.click('[data-act=exportfile]')]);
+  assert.match(dl.suggestedFilename(), /^korzinka-\d{4}-\d\d-\d\d\.json$/);
+  const text = fs.readFileSync(await dl.path(), 'utf8');
+  await old.close();
+
+  const p = await open({ data: { recipes: [], settings: { key: 'NEWKEY' } } });
+  await go(p, 'settings');
+  await loadFile(p, text);
+  await p.waitForFunction(() => window.__cub.state.recipes.length > 0);
+  const s = await state(p);
+  for (const k of ['recipes', 'menu', 'list', 'plan', 'pantry', 'staples', 'picks']) assert.deepEqual(s[k], before[k], k);
+  assert.equal(s.settings.key, 'NEWKEY', 'ключ нового телефона остался');
+  const bk = await p.evaluate(() => window.__cub.bkList());
+  const imp = bk.find(c => c.kind === 'import');
+  assert.ok(imp, 'прежние данные — в резервной копии «Перед загрузкой из файла»');
+  assert.equal(JSON.parse(imp.text).settings.key, 'NEWKEY');
+  await visitAll(p);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('загрузка из файла: данные любой старой версии переводятся в текущий формат; чужие файлы не принимаются', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } } });
+  for (const f of FIXTURES) {
+    const n = await p.evaluate(t => window.__cub.importData(t), read(f));
+    assert.equal(n.dataVersion, DATA_VERSION, f);
+    assert.equal(n.recipes.length, JSON.parse(read(f)).recipes.length, f);
+  }
+  await go(p, 'settings');
+  for (const [text, msg] of [['не json', /не удалось прочитать/], ['{"a":1}', /нет рецептов/],
+    [JSON.stringify({ dataVersion: DATA_VERSION + 1, recipes: [] }), /более новой версией/]]) {
+    await loadFile(p, text);
+    await p.waitForFunction(m => new RegExp(m).test(document.querySelector('#toast')?.textContent || ''), msg.source);
+  }
+  assert.deepEqual((await state(p)).recipes, [], 'данные не тронуты');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

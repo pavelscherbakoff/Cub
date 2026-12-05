@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 29;
+const VERSION = 30;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -134,7 +134,7 @@ const bkList = () => bkTx('readonly', st => st.getAll()).then(l => (l || []).sor
 // Свернули или закрыли приложение — не ждём паузы, пишем сразу
 document.addEventListener('visibilitychange', () => { if (document.hidden && bkTimer) backupNow(); });
 addEventListener('pagehide', () => { if (bkTimer) backupNow(); });
-const BK_NAMES = { latest: 'Последнее изменение', wipe: 'Перед удалением всех данных', restore: 'Перед восстановлением копии', found: 'Найдена при запуске' };
+const BK_NAMES = { latest: 'Последнее изменение', wipe: 'Перед удалением всех данных', restore: 'Перед восстановлением копии', import: 'Перед загрузкой из файла', found: 'Найдена при запуске' };
 const bkName = c => BK_NAMES[c.kind] || (dayKey(Date.now()) === c.id ? 'Сегодня' : 'Конец дня');
 const bkWhen = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const bkWhat = c => `${c.recipes} ${plural(c.recipes, 'рецепт', 'рецепта', 'рецептов')}`;
@@ -701,6 +701,37 @@ function migrate() {
   ensureState();
   if (from !== DATA_VERSION && !readOnly) save();
 }
+// ---------- Перенос данных на другой телефон (или в приложение из Google Play) ----------
+// Файл: { app: 'korzinka', exported, appVersion, data }. Ключ Gemini в файл не кладём: файл легко переслать.
+const EXPORT_APP = 'korzinka';
+function exportData() {
+  const data = JSON.parse(JSON.stringify(S));
+  data.settings = { ...data.settings, key: '' };
+  data.results = []; data.query = ''; // результаты поиска — не данные пользователя
+  return { app: EXPORT_APP, exported: new Date().toISOString(), appVersion: VERSION, data };
+}
+const exportName = () => `korzinka-${new Date().toISOString().slice(0, 10)}.json`;
+// Разбор файла: принимает и сам файл экспорта, и голое содержимое localStorage['cub.v1'] любой версии.
+// Возвращает данные текущего формата (через те же шаги MIGRATIONS) или бросает понятную ошибку.
+function importData(text) {
+  let j;
+  try { j = JSON.parse(text); } catch (e) { throw new Error('Это не файл «Корзинки»: не удалось прочитать.'); }
+  const d = j && j.app === EXPORT_APP ? j.data : j;
+  if (!d || typeof d !== 'object' || !Array.isArray(d.recipes)) throw new Error('Это не файл «Корзинки»: в нём нет рецептов.');
+  const from = Number(d.dataVersion) || 1;
+  if (from > DATA_VERSION) throw new Error('Файл сохранён более новой версией «Корзинки». Обновите приложение и попробуйте снова.');
+  const b = blank();
+  const n = { ...b, ...JSON.parse(JSON.stringify(d)), settings: { ...b.settings, ...(d.settings || {}) } };
+  for (let v = from + 1; v <= DATA_VERSION; v++) if (MIGRATIONS[v]) MIGRATIONS[v](n);
+  n.dataVersion = DATA_VERSION;
+  return n;
+}
+async function pickFile() {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.json,application/json,text/plain';
+  return new Promise(res => { inp.onchange = () => res(inp.files[0] || null); inp.click(); });
+}
+
 // Поля, которых могло не быть в старых данных: заполняем значениями по умолчанию (и после «Удалить всё»)
 function ensureState() {
   if (!S.plan) S.plan = {};
@@ -993,6 +1024,8 @@ const VIEWS = {
   <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Блюдо или ссылка" value="${esc(S.query)}" aria-label="Что приготовить">
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
+${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Без рецептов» работают без интернета.
+  <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busyAt === 'paste' ? '' : busyBox()}
 ${busyAt === 'paste' ? '' : errBox()}
@@ -1172,11 +1205,17 @@ ${(S.pantry || []).length ? `<p class="hint">Эти продукты не поп
 <label class="f">Резервные копии</label>
 <p class="hint">Копия делается сама после каждого изменения и хранится на этом телефоне: последняя и по одной за каждый из 7 последних дней. Она спасает от ошибок и случайного удаления, но пропадёт вместе с данными, если очистить данные браузера или удалить приложение.</p>
 <div class="group" id="bklist"><p class="hint" style="padding:0 12px">Загрузка…</p></div>
+<label class="f">Перенос на другой телефон</label>
+<p class="hint">Сохраните данные в файл, перешлите его себе (в мессенджер, на почту) и загрузите на новом телефоне. Ключ Gemini в файл не попадает.</p>
+<div class="row">
+  <button class="btn" data-act="exportfile">Сохранить в файл</button>
+  <button class="btn" data-act="importfile">Загрузить из файла</button>
+</div>
 <label class="f">Удаление</label>
 <p class="hint">Удаляет рецепты, меню, список покупок и ключ с этого телефона. Перед удалением делается резервная копия.</p>
 <button class="btn danger" data-act="wipe">Удалить все данные</button>
 </section>
-<p class="hint setver">Версия приложения: ${VERSION}</p>`;
+<p class="hint setver">Версия приложения: ${VERSION} · <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a></p>`;
   },
 };
 
@@ -1547,6 +1586,34 @@ const ACTS = {
       toast('Ключ работает');
     });
   },
+  async exportfile() {
+    const blob = new Blob([JSON.stringify(exportData(), null, 1)], { type: 'application/json' });
+    const file = new File([blob], exportName(), { type: 'application/json' });
+    // на телефоне удобнее «Поделиться» (в мессенджер, на диск); где нельзя — обычное скачивание
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Данные «Корзинки»' }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = exportName();
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('Файл сохранён в «Загрузки»');
+  },
+  async importfile() {
+    const f = await pickFile();
+    if (!f) return;
+    let n;
+    try { n = importData(await f.text()); } catch (e) { return toast(e.message); }
+    const cnt = `рецептов: ${n.recipes.length}${n.list ? ', список покупок' : ''}`;
+    if (!confirm(`Заменить данные на этом телефоне данными из файла (${cnt})? Текущие данные сохранятся в резервной копии «Перед загрузкой из файла».`)) return;
+    await backupNow('import'); // текущие данные — в резервную копию, их можно вернуть в «Данные и копии»
+    n.settings.key = S.settings.key || n.settings.key || ''; // ключ этого телефона остаётся
+    n.view = 'settings';
+    S = n; ensureState(); save(); render();
+    toast(`Загружено: ${cnt}`);
+  },
+  hintok(_, el) { S.hints = { ...(S.hints || {}), [el.dataset.k]: Date.now() }; save(); render(); },
   wipe() {
     if (!confirm('Удалить все рецепты, меню, список покупок и ключ с этого телефона?')) return;
     backupNow('wipe'); // данные берутся сразу, до удаления
@@ -1655,5 +1722,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
-window.__cub = { backupNow, bkList, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
+window.__cub = { backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
 }

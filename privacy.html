@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Корзинка — политика конфиденциальности</title>
+<meta name="theme-color" content="#2d4c6c">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<style>
+  :root{color-scheme:light dark;--bg:#f2eee5;--card:#fffdf8;--ink:#1c2420;--muted:#6c736c;--accent:#2c4d6e;--line:rgba(58,48,28,.11)}
+  @media (prefers-color-scheme:dark){:root{--bg:#11151a;--card:#1a2028;--ink:#ecf0f4;--muted:#98a2ae;--accent:#93b8de;--line:rgba(220,230,245,.09)}}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:720px;margin:0 auto;padding:24px 18px 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin:16px 0}
+  h1{font-size:26px;line-height:1.2;margin:8px 0 4px}
+  h2{font-size:18px;margin:0 0 8px;color:var(--accent)}
+  p,li{margin:6px 0}
+  ul{padding-left:20px}
+  small{color:var(--muted)}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Политика конфиденциальности приложения «Корзинка»</h1>
+  <small>Действует с 5 декабря 2026 г.</small>
+
+  <div class="card">
+    <h2>Коротко</h2>
+    <p>«Корзинка» не собирает данные пользователей. У приложения нет своего сервера, аккаунтов, рекламы и аналитики.
+    Всё, что вы сохраняете, хранится только в памяти вашего телефона.</p>
+  </div>
+
+  <div class="card">
+    <h2>Что хранится на телефоне</h2>
+    <ul>
+      <li>сохранённые рецепты, меню, список покупок, позиции «Без рецептов», настройки;</li>
+      <li>ваш ключ Google Gemini, если вы его ввели.</li>
+    </ul>
+    <p>Эти данные не передаются разработчику и никому другому. Они удаляются кнопкой «Удалить все данные» в настройках
+    или вместе с приложением. Кнопка «Сохранить в файл» создаёт файл с вашими данными (без ключа Gemini) — куда его
+    отправить, решаете вы.</p>
+  </div>
+
+  <div class="card">
+    <h2>Что отправляется в Google</h2>
+    <p>Поиск рецептов, чтение рецепта по ссылке и изменение рецепта с AI выполняются сервисом
+    <a href="https://ai.google.dev/" target="_blank" rel="noopener">Google Gemini API</a> по вашему личному ключу.
+    Для этого приложение напрямую с телефона отправляет в Google:</p>
+    <ul>
+      <li>текст поискового запроса, ссылку или текст рецепта, вашу просьбу об изменении рецепта и сам рецепт;</li>
+      <li>ваш ключ Gemini (Google по нему определяет ваш аккаунт и лимиты).</li>
+    </ul>
+    <p>Чтобы прочитать рецепт по ссылке, приложение может открыть эту страницу через Google Переводчик
+    (адрес вида <code>*.translate.goog</code>).</p>
+    <p>Как Google обрабатывает эти данные, описано в
+    <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">условиях Gemini API</a> и
+    <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">политике конфиденциальности Google</a>.
+    При бесплатном использовании Gemini API Google может использовать запросы для улучшения своих сервисов —
+    не отправляйте в запросах личную информацию.</p>
+    <p>Меню, список покупок, «Без рецептов» и сохранённые рецепты работают без интернета и ничего не отправляют.</p>
+  </div>
+
+  <div class="card">
+    <h2>Разрешения</h2>
+    <p>Приложению нужен только доступ в интернет. Оно не запрашивает доступ к контактам, местоположению, камере,
+    микрофону или файлам (файл для загрузки данных вы выбираете сами).</p>
+  </div>
+
+  <div class="card">
+    <h2>Дети</h2>
+    <p>Приложение не предназначено специально для детей и не собирает данные о них.</p>
+  </div>
+
+  <div class="card">
+    <h2>Изменения и связь</h2>
+    <p>Если политика изменится, новая версия появится на этой странице с новой датой.
+    Вопросы можно задать на странице проекта:
+    <a href="https://github.com/pavelscherbakoff/Cub/issues" target="_blank" rel="noopener">github.com/pavelscherbakoff/Cub/issues</a>.</p>
+  </div>
+</main>
+</body>
+</html>

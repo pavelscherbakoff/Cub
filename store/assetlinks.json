@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.pavelscherbakoff.korzinka",
+      "sha256_cert_fingerprints": [
+        "ЗАМЕНИТЬ:SHA-256-КЛЮЧА-ИЗ-PWABUILDER",
+        "ЗАМЕНИТЬ:SHA-256-КЛЮЧА-ПОДПИСИ-GOOGLE-PLAY"
+      ]
+    }
+  }
+]

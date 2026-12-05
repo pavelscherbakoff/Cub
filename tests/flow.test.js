@@ -1,7 +1,7 @@
 // Основной путь: поиск → сохранение → меню → список покупок; Gemini и запасные модели.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { open, close, ing, ok, fail, state, idle, items, go } = require('./helpers');
+const { open, close, ing, ok, fail, state, idle, items, go, stored } = require('./helpers');
 after(close);
 
 const FOUND = [
@@ -158,6 +158,18 @@ test('у каждого найденного рецепта — ссылка н�
     '']);
   assert.deepEqual(res.map(r => r.source), ['eda.ru', 'povarenok.ru', 'povarenok.ru', '']);
   assert.deepEqual(await p.$$eval('article.card a.btn', x => x.map(a => a.textContent.trim())), ['eda.ru ↗', 'povarenok.ru ↗', 'povarenok.ru ↗']);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('при первом запуске — предупреждение про VPN, после «Понятно» больше не показывается', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } } });
+  assert.match(await p.textContent('.note.vpn'), /Из России Gemini доступен только через VPN/);
+  await p.click('[data-act=hintok][data-k=vpn]');
+  assert.equal(await p.$('.note.vpn'), null);
+  await p.reload(); await p.waitForFunction(() => window.__cub);
+  assert.equal(await p.$('.note.vpn'), null);
+  assert.ok((await stored(p)).hints.vpn);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

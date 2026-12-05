@@ -28,9 +28,9 @@ async function close() { if (browser) await browser.close(); browser = null; }
  * models — список моделей, который отдаёт GET models (или [status, payload]).
  */
 const HANG = Symbol('hang');
-async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP, touch = false } = {}) {
+async function open({ data, gemini = () => ok('[]'), models = MODELS, url = APP, touch = false, scale } = {}) {
   const b = await launch();
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(touch ? { hasTouch: true, isMobile: true } : {}) });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, ...(touch ? { hasTouch: true, isMobile: true } : {}), ...(scale ? { deviceScaleFactor: scale } : {}) });
   const p = await ctx.newPage();
   p.errs = []; p.calls = [];
   p.on('pageerror', e => p.errs.push(e.message));
