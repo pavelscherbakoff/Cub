@@ -1,0 +1,112 @@
+# Сборка Android-приложения (TWA): APK для установки на телефон и AAB для Google Play.
+# Запуск: вкладка Actions → «Android: APK и AAB» → Run workflow (или сам при изменении android/, манифеста, значков).
+# Результат — в разделе Artifacts внизу страницы запуска: korzinka-<версия>.zip.
+#
+# Подпись. Если в Settings → Secrets and variables → Actions есть секреты
+#   ANDROID_KEYSTORE_BASE64  — файл ключа (keystore) в base64,
+#   ANDROID_KEYSTORE_PASSWORD — пароль (ключ с псевдонимом korzinka, пароль ключа тот же),
+# сборка подписывается этим ключом — она годится для Google Play и обновляется поверх прошлой.
+# Без секретов создаётся одноразовый ключ: APK можно поставить и проверить, но в Google Play такую
+# сборку не загружать, и следующая сборка не встанет поверх (сначала удалить старую).
+name: "Android: APK и AAB"
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', 'manifest.webmanifest', 'icons/**', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Android-проект из манифеста сайта
+        run: |
+          npm i --no-save --no-package-lock @bubblewrap/core@1.28.1
+          node android/generate.js build/android "${{ github.run_number }}"
+
+      - name: Ключ подписи
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > build/android.keystore
+            echo "KS_PASS=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_KIND=release" >> "$GITHUB_ENV"
+          else
+            PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore build/android.keystore -alias korzinka -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=Korzinka test build"
+            echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+            echo "KEY_KIND=test" >> "$GITHUB_ENV"
+          fi
+
+      - name: Сборка
+        working-directory: build/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Подпись APK и AAB
+        run: |
+          set -e
+          V="$(node -p "require('./build/android/twa-manifest.json').appVersionName")"
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          mkdir -p dist
+          SUFFIX=""; [ "$KEY_KIND" = test ] && SUFFIX="-test"
+          "$BT/zipalign" -p -f 4 build/android/app/build/outputs/apk/release/app-release-unsigned.apk build/aligned.apk
+          "$BT/apksigner" sign --ks build/android.keystore --ks-key-alias korzinka --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+            --out "dist/korzinka-$V$SUFFIX.apk" build/aligned.apk
+          "$BT/apksigner" verify "dist/korzinka-$V$SUFFIX.apk"
+          cp build/android/app/build/outputs/bundle/release/app-release.aab "dist/korzinka-$V$SUFFIX.aab"
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore build/android.keystore -storepass "$KS_PASS" \
+            "dist/korzinka-$V$SUFFIX.aab" korzinka
+          # отпечаток ключа и готовый assetlinks.json (для https://pavelscherbakoff.github.io/.well-known/)
+          SHA="$(keytool -list -v -keystore build/android.keystore -alias korzinka -storepass "$KS_PASS" | sed -n 's/^\s*SHA256: //p')"
+          node -e "
+            const t = require('./build/android/twa-manifest.json');
+            const a = [{ relation: ['delegate_permission/common.handle_all_urls'],
+              target: { namespace: 'android_app', package_name: t.packageId, sha256_cert_fingerprints: [process.argv[1]] } }];
+            require('fs').writeFileSync('dist/assetlinks.json', JSON.stringify(a, null, 2) + '\n');" "$SHA"
+          {
+            echo "## Корзинка $V"
+            if [ "$KEY_KIND" = test ]; then
+              echo "⚠️ **Тестовая подпись** (одноразовый ключ): APK можно поставить и проверить, но в Google Play эту сборку не загружать."
+              echo "Для постоянного ключа добавьте секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD (см. store/README.md)."
+            else
+              echo "✅ Подписано постоянным ключом — AAB можно загружать в Google Play."
+            fi
+            echo ""
+            echo "Файлы — в Artifacts ниже: \`korzinka-$V$SUFFIX.apk\` (на телефон), \`.aab\` (в Google Play), \`assetlinks.json\`."
+            echo ""
+            echo "SHA-256 ключа: \`$SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korzinka-${{ env.APP_VERSION }}${{ env.KEY_KIND == 'test' && '-test' || '' }}
+          path: dist/
+          retention-days: 30

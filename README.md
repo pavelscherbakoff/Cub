@@ -50,7 +50,7 @@
 
 ## Google Play
 
-Всё для публикации в Google Play — в папке `store/`: пошаговая инструкция (`store/README.md`), тексты карточки и ответы на анкеты (`store/listing.md`), картинки (`store/images/`, пересоздаются `node store/make-images.js`), заготовка `assetlinks.json`.
+Всё для публикации в Google Play — в папке `store/`: пошаговая инструкция (`store/README.md`), тексты карточки и ответы на анкеты (`store/listing.md`), картинки (`store/images/`, пересоздаются `node store/make-images.js`), заготовка `assetlinks.json`. APK и AAB собирает GitHub Actions: Actions → «Android: APK и AAB» → Run workflow, файлы — в Artifacts запуска (`android/generate.js` создаёт Android-проект TWA из манифеста сайта).
 
 ## Устройство
 

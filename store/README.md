@@ -28,7 +28,25 @@ Android покажет приложение без адресной строки
 
 Сайт «Корзинки» по адресу `/Cub/` при этом не меняется.
 
-## Шаг 2. Сборка в PWABuilder
+## Шаг 2. Сборка на GitHub (основной способ)
+
+APK и AAB собирает GitHub Actions (`.github/workflows/android.yml`, проект создаёт `android/generate.js`):
+
+1. Вкладка **Actions** → «Android: APK и AAB» → **Run workflow** (сборка запускается и сама, когда меняются
+   `android/`, манифест или значки). Занимает 5–10 минут.
+2. Откройте завершённый запуск → внизу **Artifacts** → `korzinka-<версия>` — архив с `.apk`, `.aab` и
+   `assetlinks.json`. Вверху страницы — отпечаток SHA-256 ключа.
+3. Пока не добавлен постоянный ключ, сборка подписывается одноразовым (в имени `-test`): APK можно поставить
+   и проверить, но в Google Play её не загружать, и следующая сборка не встанет поверх — сначала удалите старую.
+4. **Постоянный ключ** (нужен для Google Play): в Settings → Secrets and variables → Actions добавить
+   `ANDROID_KEYSTORE_BASE64` (файл ключа с псевдонимом `korzinka` в base64) и `ANDROID_KEYSTORE_PASSWORD`.
+   Файл ключа хранить ещё и у себя (облако + флешка): без него не выпустить обновление.
+   С Play App Signing это «ключ загрузки» — если он потеряется, Google может его заменить по запросу.
+5. Отпечаток постоянного ключа впишите в `.well-known/assetlinks.json` из шага 1 (готовый файл лежит в архиве).
+
+Номер версии для Google Play (versionCode) — номер запуска сборки, он растёт сам.
+
+## Шаг 2б. Сборка в PWABuilder (запасной способ)
 
 1. Откройте https://www.pwabuilder.com, вставьте `https://pavelscherbakoff.github.io/Cub/` → Start.
 2. **Package for stores → Android → Generate Package**, в настройках (Options):
