@@ -43,7 +43,17 @@ for (const file of FIXTURES) {
     assert.equal(d.settings.key, old.settings.key);
     if (old.list) assert.deepEqual(d.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]),
       old.list.items.map(i => [i.id, i.name, i.qty, i.unit, i.done, i.have || 0, i.extra || 0]));
-    for (const k of ['plan', 'pantry', 'staples', 'picks']) if (old[k]) assert.deepEqual(d[k], old[k], k);
+    for (const k of ['plan', 'pantry', 'picks']) if (old[k]) assert.deepEqual(d[k], old[k], k);
+    // «Магазин» (staples): до версии 4 миграция дописывает каталог — всё своё должно остаться
+    if (old.staples && (old.dataVersion || 1) >= 4) assert.deepEqual(d.staples, old.staples, 'staples');
+    else if (old.staples) {
+      for (const c of old.staples.cats) assert.ok(d.staples.cats.some(x => x.id === c.id), `категория «${c.name}»`);
+      for (const i of old.staples.items) {
+        const n = d.staples.items.find(x => x.id === i.id);
+        assert.ok(n, `позиция «${i.name}»`);
+        assert.deepEqual([n.name, n.unit, n.usual, n.dept, n.last], [i.name, i.unit, i.usual, i.dept, i.last], i.name);
+      }
+    }
 
     // всё в текущем формате
     for (const r of d.recipes) assert.ok(r.dish, `категория блюда у «${r.title}»`);
@@ -175,6 +185,32 @@ test('загрузка из файла: данные любой старой в�
     await p.waitForFunction(m => new RegExp(m).test(document.querySelector('#toast')?.textContent || ''), msg.source);
   }
   assert.deepEqual((await state(p)).recipes, [], 'данные не тронуты');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('миграция 3 → 4: «Магазин» — новые категории и продукты, овощи и крупы на новых местах, своё не теряется', async () => {
+  const old = JSON.parse(read('data-3.json'));
+  // как у реального пользователя: удалил «Лаваш», добавил своё, переименовать категорию не мог
+  old.staples.items = old.staples.items.filter(i => i.name !== 'Лаваш');
+  old.staples.items.push({ id: 'mine', cat: 'fruit', name: 'Фейхоа', unit: 'кг', usual: 1, dept: '' });
+  const p = await open({ data: old });
+  const st = (await state(p)).staples;
+  const cats = st.cats.map(c => c.id);
+  assert.deepEqual(cats.slice(0, 5), ['school', 'dairy', 'bread', 'veg', 'fruit'], 'новые категории — на своих местах');
+  for (const id of ['meat', 'fish', 'pasta', 'canned', 'frozen', 'pet']) assert.ok(cats.includes(id), id);
+  assert.equal(st.cats.find(c => c.id === 'fruit').name, 'Фрукты и ягоды');
+  const item = n => st.items.find(i => i.name === n);
+  assert.equal(item('Огурцы').cat, 'veg', 'овощи переехали');
+  assert.equal(item('Бананы').cat, 'fruit');
+  assert.equal(item('Макароны').cat, 'pasta', 'макароны переехали');
+  assert.equal(item('Сахар').cat, 'groc');
+  for (const n of ['Морковь', 'Спагетти', 'Гречка', 'Куриное филе', 'Пельмени', 'Корм сухой']) assert.ok(item(n), n);
+  assert.equal(item('Лаваш'), undefined, 'удалённое пользователем не вернулось');
+  assert.equal(item('Фейхоа').cat, 'fruit', 'своё осталось');
+  assert.equal(st.items.filter(i => i.name === 'Яйца').length, 1, 'без повторов');
+  // id старых позиций те же — выбранное в «Магазине» не потерялось
+  for (const id of Object.keys(old.picks || {})) assert.ok(st.items.some(i => i.id === id), id);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

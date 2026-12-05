@@ -160,6 +160,9 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
   background:color-mix(in srgb,var(--card) 92%,var(--bg));
   box-shadow:var(--sh-2)}
 .sticky.row{margin-top:16px}
+/* открыта клавиатура: нижнее меню и липкие кнопки не занимают и без того маленький экран */
+body.kb .tabs{display:none}
+body.kb .sticky{position:static}
 
 /* Список покупок: строки сгруппированы в «карточки» по отделам */
 h2.cat{font-size:13px;font-weight:700;color:var(--muted);margin:20px 4px 6px;letter-spacing:.02em;text-transform:none}
@@ -191,8 +194,10 @@ dialog::backdrop{background:rgba(16,22,30,.42);-webkit-backdrop-filter:blur(2px)
 dialog[open]{animation:pop .2s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(12px) scale(.98)}}
 @media (max-width:700px){
-  dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:24px 24px 0 0;max-height:calc(100dvh - 36px);
+  /* --kb — часть экрана под клавиатурой там, где она открывается поверх страницы (iPhone): окно встаёт над ней */
+  dialog{width:100%;max-width:100%;margin:auto 0 var(--kb,0px);border-radius:24px 24px 0 0;max-height:calc(100dvh - 36px - var(--kb,0px));
     padding-bottom:env(safe-area-inset-bottom)}
+  body.kb dialog{padding-bottom:0}
   dialog[open]{animation:up .26s cubic-bezier(.2,.8,.2,1)}
   dialog::before{content:"";display:block;width:40px;height:5px;border-radius:3px;background:var(--line);margin:8px auto 0}
 }

@@ -1,4 +1,4 @@
-// Раздел «Без рецептов»: выбор, фильтры, добавление в список вместе с рецептами, свои позиции и категории.
+// Раздел «Магазин» (раньше «Без рецептов»): выбор, фильтры, добавление в список вместе с рецептами, свои позиции и категории.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { open, close, ing, recipe, state, items, go } = require('./helpers');
@@ -10,7 +10,7 @@ const chips = p => p.$$eval('.chips .chip', x => x.map(e => (e.classList.contain
 
 test('выбор, поиск и фильтры', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
-  assert.equal(await p.textContent('#title'), 'Без рецептов');
+  assert.equal(await p.textContent('#title'), 'Магазин');
   await plus(p, 'Молоко'); await plus(p, 'Молоко');
   await p.locator('.strow', { hasText: 'Средство для посуды' }).locator('.stchk').click();
   const s = await state(p);
@@ -26,7 +26,7 @@ test('выбор, поиск и фильтры', async () => {
   assert.equal((await p.$$('#stl .strow')).length, 2);
   await p.click('[data-act=stchip][data-k=""]');
   await p.click('[data-act=stseg][data-k=home]');
-  assert.deepEqual(await p.$$eval('.gh h2', x => x.map(e => e.textContent)), ['Бытовая химия', 'Мелочи для дома', 'Гигиена']);
+  assert.deepEqual(await p.$$eval('.gh h2', x => x.map(e => e.textContent)), ['Бытовая химия', 'Мелочи для дома', 'Гигиена', 'Для животных']);
   await p.click('[data-act=stseg][data-k=all]');
 
   // выбранная категория встаёт в начало ряда, последняя выбранная — первой

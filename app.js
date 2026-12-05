@@ -22,8 +22,8 @@ const DISH_GUESS = [
 ];
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
-const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 30;
+const DATA_VERSION = 4; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
+const VERSION = 31;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -631,47 +631,108 @@ function siteLink(r) {
   return `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(name && !name.endsWith('google.com') ? name : 'Рецепт на сайте')} ↗</a>`;
 }
 
-// ---------- Без рецептов: еда на каждый день, бытовая химия, мелочи для дома ----------
+// ---------- Магазин (раньше «Без рецептов»; view и данные — staples): еда на каждый день, бытовая химия, мелочи для дома ----------
 // Отделы магазина в списке покупок (еда из рецептов и без рецептов попадает в одни и те же)
 const FOOD_DEPTS = ['Овощи и фрукты', 'Мясо и рыба', 'Молочное и яйца', 'Хлеб и выпечка', 'Сладкое и снеки', 'Бакалея',
   'Специи и соусы', 'Консервы', 'Замороженное', 'Напитки', 'Другое'];
 const UNIT_CHOICES = ['шт', 'г', 'кг', 'мл', 'л', 'пачка', 'уп.', 'бутылка', 'банка', 'пакет'];
 const stepFor = u => u === 'г' || u === 'мл' ? 100 : u === 'кг' ? 0.5 : 1;
 
+// Каталог «Магазина» для нового телефона. Старые данные получают новое из него миграцией 4 (см. MIGRATIONS).
+// Названия и id категорий — данные пользователя (CLAUDE.md, п. 6): не переименовывать без миграции.
 function seedStaples() {
   const cats = [
     { id: 'school', name: 'Для школы', kind: 'food', count: true, dept: '', hint: 'перекус с собой' },
     { id: 'dairy', name: 'Молочное и яйца', kind: 'food', count: true, dept: 'Молочное и яйца' },
     { id: 'bread', name: 'Хлеб и выпечка', kind: 'food', count: true, dept: 'Хлеб и выпечка' },
-    { id: 'fruit', name: 'Овощи и фрукты', kind: 'food', count: true, dept: 'Овощи и фрукты' },
+    { id: 'veg', name: 'Овощи и зелень', kind: 'food', count: true, dept: 'Овощи и фрукты' },
+    { id: 'fruit', name: 'Фрукты и ягоды', kind: 'food', count: true, dept: 'Овощи и фрукты' },
+    { id: 'meat', name: 'Мясо и птица', kind: 'food', count: true, dept: 'Мясо и рыба' },
+    { id: 'fish', name: 'Рыба и морепродукты', kind: 'food', count: true, dept: 'Мясо и рыба' },
+    { id: 'pasta', name: 'Крупы и макароны', kind: 'food', count: true, dept: 'Бакалея' },
+    { id: 'groc', name: 'Бакалея', kind: 'food', count: true, dept: 'Бакалея' },
+    { id: 'canned', name: 'Консервы и соусы', kind: 'food', count: true, dept: 'Консервы' },
+    { id: 'frozen', name: 'Замороженное', kind: 'food', count: true, dept: 'Замороженное' },
     { id: 'sweet', name: 'Сладкое и снеки', kind: 'food', count: true, dept: 'Сладкое и снеки' },
     { id: 'drink', name: 'Чай, кофе, напитки', kind: 'food', count: true, dept: 'Напитки' },
-    { id: 'groc', name: 'Бакалея', kind: 'food', count: true, dept: 'Бакалея' },
     { id: 'chem', name: 'Бытовая химия', kind: 'home', count: false },
     { id: 'house', name: 'Мелочи для дома', kind: 'home', count: false },
     { id: 'hyg', name: 'Гигиена', kind: 'home', count: false },
+    { id: 'pet', name: 'Для животных', kind: 'home', count: false },
   ];
-  const I = (cat, name, unit = '', usual = 0, dept = '') => ({ id: uid(), cat, name, unit, usual, dept });
-  const items = [
-    I('school', 'Сок в пакетиках', 'шт', 5, 'Напитки'), I('school', 'Йогурт питьевой', 'шт', 5, 'Молочное и яйца'),
-    I('school', 'Сырок глазированный', 'шт', 3, 'Молочное и яйца'), I('school', 'Батончик злаковый', 'шт', 5, 'Сладкое и снеки'),
-    I('school', 'Печенье в упаковке', 'шт', 5, 'Сладкое и снеки'),
-    I('dairy', 'Молоко', 'л', 2), I('dairy', 'Кефир', 'л', 1), I('dairy', 'Яйца', 'шт', 10), I('dairy', 'Сыр', 'г', 300),
-    I('dairy', 'Творог', 'пачка', 2), I('dairy', 'Йогурт', 'шт', 4), I('dairy', 'Масло сливочное', 'пачка', 1),
-    I('bread', 'Хлеб', 'шт', 1), I('bread', 'Батон', 'шт', 1), I('bread', 'Лаваш', 'шт', 1),
-    I('fruit', 'Бананы', 'кг', 1), I('fruit', 'Яблоки', 'кг', 1), I('fruit', 'Огурцы', 'кг', 0.5), I('fruit', 'Помидоры', 'кг', 0.5),
-    I('fruit', 'Картофель', 'кг', 2),
-    I('sweet', 'Шоколад', 'шт', 2), I('sweet', 'Печенье', 'пачка', 1), I('sweet', 'Конфеты', 'г', 300), I('sweet', 'Мороженое', 'шт', 2),
-    I('drink', 'Кофе', 'пачка', 1), I('drink', 'Чай', 'пачка', 1), I('drink', 'Сок', 'л', 2), I('drink', 'Вода питьевая', 'бутылка', 2),
-    I('groc', 'Овсяные хлопья', 'пачка', 1), I('groc', 'Сахар', 'кг', 1), I('groc', 'Макароны', 'пачка', 1), I('groc', 'Рис', 'пачка', 1),
-    I('chem', 'Средство для посуды'), I('chem', 'Стиральный порошок'), I('chem', 'Губки для посуды'), I('chem', 'Средство для пола'),
-    I('chem', 'Чистящее средство'),
-    I('house', 'Мешки для мусора'), I('house', 'Батарейки'), I('house', 'Фольга'), I('house', 'Пищевая плёнка'),
-    I('house', 'Бумажные полотенца'), I('house', 'Салфетки'),
-    I('hyg', 'Туалетная бумага'), I('hyg', 'Зубная паста'), I('hyg', 'Мыло'), I('hyg', 'Шампунь'),
-  ];
+  const items = STAPLE_CATALOG.map(([cat, name, unit = '', usual = 0, dept = '']) => ({ id: uid(), cat, name, unit, usual, dept }));
   return { cats, items };
 }
+// [категория, название, единица, «обычно беру», отдел магазина — если не как у категории]
+const STAPLE_CATALOG = [
+  ['school', 'Сок в пакетиках', 'шт', 5, 'Напитки'], ['school', 'Йогурт питьевой', 'шт', 5, 'Молочное и яйца'],
+  ['school', 'Сырок глазированный', 'шт', 3, 'Молочное и яйца'], ['school', 'Батончик злаковый', 'шт', 5, 'Сладкое и снеки'],
+  ['school', 'Печенье в упаковке', 'шт', 5, 'Сладкое и снеки'], ['school', 'Творожок детский', 'шт', 4, 'Молочное и яйца'],
+  ['school', 'Фрукты в пюре (пауч)', 'шт', 4, 'Овощи и фрукты'],
+  ['dairy', 'Молоко', 'л', 2], ['dairy', 'Кефир', 'л', 1], ['dairy', 'Яйца', 'шт', 10], ['dairy', 'Сыр', 'г', 300],
+  ['dairy', 'Творог', 'пачка', 2], ['dairy', 'Йогурт', 'шт', 4], ['dairy', 'Масло сливочное', 'пачка', 1],
+  ['dairy', 'Сметана', 'шт', 1], ['dairy', 'Ряженка', 'л', 1], ['dairy', 'Сливки', 'мл', 200], ['dairy', 'Моцарелла', 'г', 125],
+  ['dairy', 'Сыр плавленый', 'шт', 2],
+  ['bread', 'Хлеб', 'шт', 1], ['bread', 'Батон', 'шт', 1], ['bread', 'Лаваш', 'шт', 1], ['bread', 'Багет', 'шт', 1],
+  ['bread', 'Булочки', 'шт', 4], ['bread', 'Хлебцы', 'пачка', 1], ['bread', 'Тортильи', 'пачка', 1],
+  ['veg', 'Картофель', 'кг', 2], ['veg', 'Морковь', 'кг', 1], ['veg', 'Лук репчатый', 'кг', 1], ['veg', 'Чеснок', 'шт', 2],
+  ['veg', 'Огурцы', 'кг', 0.5], ['veg', 'Помидоры', 'кг', 0.5], ['veg', 'Помидоры черри', 'г', 250],
+  ['veg', 'Капуста белокочанная', 'шт', 1], ['veg', 'Свекла', 'кг', 1], ['veg', 'Перец болгарский', 'шт', 3],
+  ['veg', 'Кабачки', 'шт', 2], ['veg', 'Баклажаны', 'шт', 2], ['veg', 'Брокколи', 'г', 400], ['veg', 'Цветная капуста', 'шт', 1],
+  ['veg', 'Тыква', 'кг', 1], ['veg', 'Редис', 'г', 300], ['veg', 'Шампиньоны', 'г', 400], ['veg', 'Имбирь', 'г', 100],
+  ['veg', 'Укроп', 'шт', 1], ['veg', 'Петрушка', 'шт', 1], ['veg', 'Лук зелёный', 'шт', 1], ['veg', 'Салат листовой', 'шт', 1],
+  ['veg', 'Кинза', 'шт', 1],
+  ['fruit', 'Бананы', 'кг', 1], ['fruit', 'Яблоки', 'кг', 1], ['fruit', 'Груши', 'кг', 1], ['fruit', 'Апельсины', 'кг', 1],
+  ['fruit', 'Мандарины', 'кг', 1], ['fruit', 'Лимоны', 'шт', 2], ['fruit', 'Киви', 'шт', 6], ['fruit', 'Виноград', 'кг', 0.5],
+  ['fruit', 'Авокадо', 'шт', 2], ['fruit', 'Хурма', 'шт', 3], ['fruit', 'Гранат', 'шт', 1], ['fruit', 'Персики', 'кг', 1],
+  ['fruit', 'Клубника', 'г', 500], ['fruit', 'Черника', 'г', 250], ['fruit', 'Арбуз', 'шт', 1],
+  ['meat', 'Куриное филе', 'кг', 1], ['meat', 'Курица целая', 'шт', 1], ['meat', 'Куриные бёдра', 'кг', 1],
+  ['meat', 'Фарш', 'г', 500], ['meat', 'Говядина', 'кг', 1], ['meat', 'Свинина', 'кг', 1], ['meat', 'Индейка', 'кг', 1],
+  ['meat', 'Сосиски', 'пачка', 1], ['meat', 'Колбаса', 'шт', 1], ['meat', 'Ветчина', 'г', 300], ['meat', 'Бекон', 'г', 200],
+  ['fish', 'Лосось', 'г', 500], ['fish', 'Треска', 'г', 500], ['fish', 'Минтай', 'г', 500], ['fish', 'Скумбрия', 'шт', 1],
+  ['fish', 'Креветки', 'г', 500], ['fish', 'Сельдь', 'шт', 1], ['fish', 'Крабовые палочки', 'пачка', 1],
+  ['pasta', 'Макароны', 'пачка', 1], ['pasta', 'Спагетти', 'пачка', 1], ['pasta', 'Рожки', 'пачка', 1],
+  ['pasta', 'Лапша яичная', 'пачка', 1], ['pasta', 'Рис', 'пачка', 1], ['pasta', 'Гречка', 'пачка', 1],
+  ['pasta', 'Овсяные хлопья', 'пачка', 1], ['pasta', 'Булгур', 'пачка', 1], ['pasta', 'Пшено', 'пачка', 1],
+  ['pasta', 'Перловка', 'пачка', 1], ['pasta', 'Манка', 'пачка', 1], ['pasta', 'Кускус', 'пачка', 1],
+  ['pasta', 'Чечевица', 'пачка', 1], ['pasta', 'Нут', 'пачка', 1], ['pasta', 'Горох', 'пачка', 1],
+  ['groc', 'Сахар', 'кг', 1], ['groc', 'Мука', 'кг', 1], ['groc', 'Соль', 'пачка', 1, 'Специи и соусы'],
+  ['groc', 'Масло растительное', 'бутылка', 1], ['groc', 'Масло оливковое', 'бутылка', 1], ['groc', 'Уксус', 'бутылка', 1, 'Специи и соусы'],
+  ['groc', 'Дрожжи', 'пакет', 2], ['groc', 'Разрыхлитель', 'пакет', 2], ['groc', 'Сода', 'пачка', 1], ['groc', 'Крахмал', 'пачка', 1],
+  ['groc', 'Мёд', 'банка', 1], ['groc', 'Орехи', 'г', 200], ['groc', 'Сухофрукты', 'г', 300], ['groc', 'Мюсли', 'пачка', 1],
+  ['groc', 'Перец чёрный молотый', 'пакет', 1, 'Специи и соусы'], ['groc', 'Лавровый лист', 'пакет', 1, 'Специи и соусы'],
+  ['groc', 'Специи', 'пакет', 1, 'Специи и соусы'],
+  ['canned', 'Горошек зелёный', 'банка', 1], ['canned', 'Кукуруза', 'банка', 1], ['canned', 'Фасоль консервированная', 'банка', 1],
+  ['canned', 'Тунец', 'банка', 2], ['canned', 'Томаты в собственном соку', 'банка', 1], ['canned', 'Оливки', 'банка', 1],
+  ['canned', 'Огурцы маринованные', 'банка', 1], ['canned', 'Томатная паста', 'банка', 1, 'Специи и соусы'],
+  ['canned', 'Кетчуп', 'шт', 1, 'Специи и соусы'], ['canned', 'Майонез', 'шт', 1, 'Специи и соусы'],
+  ['canned', 'Горчица', 'шт', 1, 'Специи и соусы'], ['canned', 'Соевый соус', 'бутылка', 1, 'Специи и соусы'],
+  ['frozen', 'Пельмени', 'пачка', 1], ['frozen', 'Вареники', 'пачка', 1], ['frozen', 'Овощная смесь', 'пакет', 1],
+  ['frozen', 'Ягоды замороженные', 'пакет', 1], ['frozen', 'Рыбные палочки', 'пачка', 1], ['frozen', 'Блинчики с начинкой', 'пачка', 1],
+  ['frozen', 'Пицца замороженная', 'шт', 1], ['frozen', 'Лёд', 'пакет', 1],
+  ['sweet', 'Шоколад', 'шт', 2], ['sweet', 'Печенье', 'пачка', 1], ['sweet', 'Конфеты', 'г', 300], ['sweet', 'Мороженое', 'шт', 2, 'Замороженное'],
+  ['sweet', 'Зефир', 'пачка', 1], ['sweet', 'Вафли', 'пачка', 1], ['sweet', 'Пряники', 'пачка', 1], ['sweet', 'Варенье', 'банка', 1],
+  ['sweet', 'Чипсы', 'пачка', 1], ['sweet', 'Сухарики', 'пачка', 1], ['sweet', 'Попкорн', 'пачка', 1],
+  ['drink', 'Кофе', 'пачка', 1], ['drink', 'Чай', 'пачка', 1], ['drink', 'Сок', 'л', 2], ['drink', 'Вода питьевая', 'бутылка', 2],
+  ['drink', 'Вода минеральная', 'бутылка', 2], ['drink', 'Морс', 'л', 1], ['drink', 'Какао', 'пачка', 1], ['drink', 'Лимонад', 'бутылка', 1],
+  ['chem', 'Средство для посуды'], ['chem', 'Стиральный порошок'], ['chem', 'Губки для посуды'], ['chem', 'Средство для пола'],
+  ['chem', 'Чистящее средство'], ['chem', 'Капсулы для стирки'], ['chem', 'Кондиционер для белья'],
+  ['chem', 'Таблетки для посудомойки'], ['chem', 'Средство для стёкол'], ['chem', 'Средство для туалета'], ['chem', 'Отбеливатель'],
+  ['house', 'Мешки для мусора'], ['house', 'Батарейки'], ['house', 'Фольга'], ['house', 'Пищевая плёнка'],
+  ['house', 'Бумажные полотенца'], ['house', 'Салфетки'], ['house', 'Пергамент для выпечки'], ['house', 'Пакеты для заморозки'],
+  ['house', 'Лампочки'], ['house', 'Влажные салфетки'], ['house', 'Зубочистки'],
+  ['hyg', 'Туалетная бумага'], ['hyg', 'Зубная паста'], ['hyg', 'Мыло'], ['hyg', 'Шампунь'], ['hyg', 'Гель для душа'],
+  ['hyg', 'Зубные щётки'], ['hyg', 'Дезодорант'], ['hyg', 'Ватные диски'], ['hyg', 'Ватные палочки'], ['hyg', 'Крем для рук'],
+  ['hyg', 'Бритвенные станки'], ['hyg', 'Прокладки'], ['hyg', 'Подгузники'],
+  ['pet', 'Корм сухой'], ['pet', 'Корм влажный'], ['pet', 'Наполнитель для лотка'], ['pet', 'Лакомства для питомца'],
+];
+// Каталог версии данных 3 (до миграции 4): по нему миграция узнаёт, что пользователь удалил сам, — это не возвращаем
+const STAPLE_V3_NAMES = ['Сок в пакетиках', 'Йогурт питьевой', 'Сырок глазированный', 'Батончик злаковый', 'Печенье в упаковке',
+  'Молоко', 'Кефир', 'Яйца', 'Сыр', 'Творог', 'Йогурт', 'Масло сливочное', 'Хлеб', 'Батон', 'Лаваш', 'Бананы', 'Яблоки', 'Огурцы',
+  'Помидоры', 'Картофель', 'Шоколад', 'Печенье', 'Конфеты', 'Мороженое', 'Кофе', 'Чай', 'Сок', 'Вода питьевая', 'Овсяные хлопья',
+  'Сахар', 'Макароны', 'Рис', 'Средство для посуды', 'Стиральный порошок', 'Губки для посуды', 'Средство для пола',
+  'Чистящее средство', 'Мешки для мусора', 'Батарейки', 'Фольга', 'Пищевая плёнка', 'Бумажные полотенца', 'Салфетки',
+  'Туалетная бумага', 'Зубная паста', 'Мыло', 'Шампунь'];
 // ---------- Версия данных и миграции ----------
 // Правила — в CLAUDE.md. Коротко: структуру данных меняем только так, чтобы старые данные
 // продолжали работать; если старое надо переделать — добавляем шаг в MIGRATIONS (никогда не
@@ -686,6 +747,34 @@ const MIGRATIONS = {
   // и не показывался ни в «Меню», ни в «Моих рецептах»
   3(d) {
     for (const r of [...d.recipes, ...(d.results || [])]) if (!DISHES.includes(r.dish)) r.dish = guessDish(String(r.title || ''));
+  },
+  // 3 → 4: «Без рецептов» стал «Магазином» с бо́льшим каталогом. Новые категории встают на свои места,
+  // овощи переезжают из «Овощей и фруктов» в «Овощи и зелень», крупы и макароны — из «Бакалеи»,
+  // добавляются новые продукты. Своё (позиции, категории, выбор) не трогаем; удалённое из старого каталога не возвращаем.
+  4(d) {
+    if (!d.staples || !Array.isArray(d.staples.cats) || !Array.isArray(d.staples.items)) return; // заполнит ensureState
+    const seed = seedStaples(), st = d.staples;
+    // категории: недостающие — после ближайшей предыдущей по каталогу
+    for (const [n, c] of seed.cats.entries()) {
+      if (st.cats.some(x => x.id === c.id)) continue;
+      const prev = seed.cats.slice(0, n).reverse().map(p => st.cats.findIndex(x => x.id === p.id)).find(i => i >= 0);
+      st.cats.splice(prev === undefined ? st.cats.length : prev + 1, 0, { ...c });
+    }
+    const fruit = st.cats.find(c => c.id === 'fruit');
+    if (fruit && fruit.name === 'Овощи и фрукты') fruit.name = 'Фрукты и ягоды';
+    const keyOf = n => CubIng.canon(String(n || '')).key;
+    const have = new Map(st.items.map(i => [keyOf(i.name), i]));
+    const v3 = new Set(STAPLE_V3_NAMES.map(keyOf));
+    for (const it of seed.items) {
+      const k = keyOf(it.name), mine = have.get(k);
+      if (mine) {
+        // позиция из старого каталога в старой категории — в новую (овощи, крупы и макароны)
+        if (v3.has(k) && mine.cat !== it.cat && ((mine.cat === 'fruit' && it.cat === 'veg') || (mine.cat === 'groc' && it.cat === 'pasta'))) mine.cat = it.cat;
+        continue;
+      }
+      if (v3.has(k)) continue; // было в каталоге, а у пользователя нет — значит, удалил сам
+      st.items.push(it); have.set(k, it);
+    }
   },
 };
 function migrate() {
@@ -755,7 +844,35 @@ function ago(ts) {
   return d <= 0 ? 'сегодня' : d === 1 ? 'вчера' : d < 7 ? `${d} дн. назад` : d < 30 ? `${Math.floor(d / 7)} нед. назад` : `${Math.floor(d / 30)} мес. назад`;
 }
 
-// Отмеченное в «Без рецептов» → в список покупок
+// ---------- Сведение покупок: один продукт — одна строка ----------
+// «Яйца» из «Магазина», «яйца 10» вручную и «яйцо» из рецепта — одна строка. Количество пересчитывается
+// в единицы строки по тем же правилам, что и в рецептах (CubIng.merge: шт ↔ г для овощей и яиц, г ↔ мл для жидкостей).
+function convQty(name, qty, from, to) {
+  if (from === to) return qty;
+  const one = CubIng.merge([{ name, qty, unit: from }, { name, qty: 0, unit: to }]);
+  if (one.length === 1 && one[0].unit === to) return one[0].qty;
+  const k = CubIng.merge([{ name, qty: 0, unit: from }, { name, qty: 1, unit: to }]); // сколько «from» в одной «to»
+  if (k.length === 1 && k[0].unit === from && k[0].qty > 0) return qty / k[0].qty;
+  return null;
+}
+// Строка списка, к которой можно добавить это количество (тот же продукт, не куплено, единицы сводятся)
+function sameItem(items, name, qty, unit, skip) {
+  const key = CubIng.canon(name).key;
+  const cands = items.filter(i => i !== skip && !i.done && CubIng.canon(i.name).key === key);
+  if (!qty) return cands[0] || null; // без количества («хлеб») — к любой строке того же продукта
+  return cands.find(i => i.unit === unit) || cands.find(i => i.qty && convQty(i.name, qty, unit, i.unit) !== null) || null;
+}
+// Добавить к строке; возвращает добавленное в единицах строки
+function joinInto(t, qty, unit) {
+  if (!qty) return 0;
+  const q = t.unit === unit ? qty : convQty(t.name, qty, unit, t.unit);
+  if (q === null) return 0;
+  if (t.unit !== unit) t.approx = true;
+  t.qty += q;
+  return q;
+}
+
+// Отмеченное в «Магазине» → в список покупок
 function addStaples() {
   if (!S.list) S.list = { created: Date.now(), dishes: [], items: [] };
   let n = 0;
@@ -769,10 +886,10 @@ function addStaples() {
     if (c.count && typeof p === 'number') {
       const [qty, unit] = it.unit ? normUnit(p, it.unit) : [p, 'шт'];
       const dept = c.kind === 'home' ? c.name : (it.dept || c.dept || guessCat(it.name));
-      const same = S.list.items.find(i => !i.done && i.unit === unit && CubIng.canon(i.name).key === key);
+      const same = sameItem(S.list.items, it.name, qty, unit);
       if (same) {
-        same.qty += qty;
-        if (!same.manual) same.extra = (same.extra || 0) + qty;
+        const added = joinInto(same, qty, unit);
+        if (!same.manual) same.extra = (same.extra || 0) + added;
         same.tags = [...new Set([...(same.tags || []), tag])];
         same.stapleIds = [...new Set([...(same.stapleIds || []), id])];
       } else {
@@ -862,14 +979,23 @@ function buildList() {
   // разные записи одного продукта («яйца» / «яйцо куриное», «лук 1 шт» / «лук 150 г») сводятся в одну строку
   const items = CubIng.merge(entries).map(e => ({ ...e, id: uid(), done: false, haveAll: inPantry(e.name) }));
   // добавленное вручную остаётся: отдельные продукты — строками, добавки к продуктам из рецептов — к тем же продуктам
+  // и сводится с теми же продуктами из рецептов («Яйца» из «Магазина» + «яйцо» из рецепта = одна строка)
   if (S.list) for (const old of S.list.items) {
     if (old.done) continue;
-    if (old.manual) { items.push(old); continue; }
-    if (!old.extra) continue;
-    const key = CubIng.canon(old.name).key;
-    const same = items.find(i => i.unit === old.unit && CubIng.canon(i.name).key === key);
-    if (same) { same.qty += old.extra; same.extra = old.extra; same.tags = old.tags; same.stapleIds = old.stapleIds; }
-    else items.push({ id: uid(), name: old.name, qty: old.extra, unit: old.unit, cat: old.cat, from: [], manual: true, tags: old.tags, stapleIds: old.stapleIds, done: false });
+    const qty = old.manual ? old.qty : old.extra;
+    if (!old.manual && !qty) continue;
+    const same = sameItem(items.filter(i => !i.manual), old.name, qty, old.unit);
+    if (same && (qty ? same.qty : true)) {
+      const added = joinInto(same, qty, old.unit);
+      if (added || !qty) {
+        if (added) same.extra = (same.extra || 0) + added;
+        same.tags = [...new Set([...(same.tags || []), ...(old.tags || [])])];
+        same.stapleIds = [...new Set([...(same.stapleIds || []), ...(old.stapleIds || [])])];
+        continue;
+      }
+    }
+    if (old.manual) items.push(old);
+    else items.push({ id: uid(), name: old.name, qty, unit: old.unit, cat: old.cat, from: [], manual: true, tags: old.tags, stapleIds: old.stapleIds, done: false });
   }
   const order = listOrder(items);
   items.sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || a.name.localeCompare(b.name, 'ru'));
@@ -915,9 +1041,12 @@ function addManual(text) {
   const p = parseManual(text);
   if (!p.name) return;
   if (!S.list) S.list = { created: Date.now(), dishes: [], items: [] };
-  const key = CubIng.canon(p.name).key;
-  const same = S.list.items.find(i => !i.done && i.unit === p.unit && p.qty && CubIng.canon(i.name).key === key);
-  if (same) { same.qty += p.qty; same.extra = (same.extra || 0) + p.qty; toast(`Добавлено к «${same.name}»`); }
+  const same = sameItem(S.list.items, p.name, p.qty, p.unit);
+  if (same && (p.qty ? same.qty : !same.qty)) { // к строке с количеством — только с количеством
+    const added = joinInto(same, p.qty, p.unit);
+    if (!same.manual) same.extra = (same.extra || 0) + added;
+    toast(`Добавлено к «${cap(same.name)}»`);
+  }
   else {
     S.list.items.push({ id: uid(), name: p.name, qty: p.qty, unit: p.unit, cat: guessCat(p.name), from: [], manual: true, done: false });
     toast('Добавлено в список');
@@ -988,7 +1117,7 @@ const dishOf = r => DISHES.includes(r.dish) ? r.dish : 'Другое';
 const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
-const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Без рецептов', list: 'Покупки', settings: 'Настройки' };
+const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Магазин', list: 'Покупки', settings: 'Настройки' };
 let busy = '', err = '', errRaw = '';
 let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'paste' — индикатор в карточке «Свой рецепт»
 let pasteOpen = false, pasteText = '';
@@ -1024,7 +1153,7 @@ const VIEWS = {
   <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Блюдо или ссылка" value="${esc(S.query)}" aria-label="Что приготовить">
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
-${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Без рецептов» работают без интернета.
+${!(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Магазин» работают без интернета.
   <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
 ${busyAt === 'paste' ? '' : busyBox()}
@@ -1112,7 +1241,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   <input id="an" type="text" enterkeyhint="done" placeholder="Добавить: хлеб, молоко 1 л, яйца 10" aria-label="Добавить продукт">
   <button class="btn">Добавить</button>
 </form>`;
-    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Без рецептов» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Магазин» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
     const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));
     if (!(hasHome && hasFood)) listSeg = 'all';
     const inSeg = i => listSeg === 'all' || (listSeg === 'home') === isHomeItem(i);
@@ -1160,7 +1289,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
   ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? 'всегда есть дома' : 'отмечено для этого списка'}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
-  <button class="btn" data-go="staples">+ Без рецептов</button>
+  <button class="btn" data-go="staples">+ Из магазина</button>
   <button class="btn" data-act="copy">Скопировать список</button>
   ${done ? `<button class="btn" data-act="untick">Снять отметки</button>` : ''}
 </div>`;
@@ -1185,7 +1314,7 @@ ${home.length ? `<details class="card"><summary>Есть дома, не поку
 ${busyBox()}
 ${errBox()}
 </section>
-<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>Без рецептов</h2>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>Магазин</h2>
 <label class="f">Категории</label>
 <p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
 <div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="Переместить «${esc(c.name)}»: перетащите или стрелки вверх/вниз"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
@@ -1218,6 +1347,32 @@ ${(S.pantry || []).length ? `<p class="hint">Эти продукты не поп
 <p class="hint setver">Версия приложения: ${VERSION} · <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a></p>`;
   },
 };
+
+// ---------- Экранная клавиатура ----------
+// Android (interactive-widget=resizes-content): страница уменьшается, окно-шторка само встаёт над клавиатурой.
+// iPhone и браузеры без этого: клавиатура закрывает низ страницы — высоту закрытой части берём из visualViewport (--kb).
+// Пока клавиатура открыта (body.kb), нижнее меню спрятано, а поле ввода в окне прокручивается в видимую часть.
+{
+  const editable = el => el && el.matches && el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,select,[contenteditable]');
+  let full = innerHeight;
+  const kbUpdate = () => {
+    const vv = window.visualViewport;
+    const overlay = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+    const typing = editable(document.activeElement);
+    if (!typing) full = innerHeight; // без клавиатуры: запоминаем полную высоту (и после поворота экрана)
+    const open = typing && (full - innerHeight > 120 || overlay > 120);
+    document.documentElement.style.setProperty('--kb', (open ? overlay : 0) + 'px');
+    document.body.classList.toggle('kb', !!open);
+  };
+  const reveal = () => {
+    const el = document.activeElement;
+    if (editable(el) && el.closest('dialog')) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  addEventListener('resize', () => { kbUpdate(); reveal(); });
+  if (window.visualViewport) { visualViewport.addEventListener('resize', () => { kbUpdate(); reveal(); }); visualViewport.addEventListener('scroll', kbUpdate); }
+  document.addEventListener('focusin', e => { if (editable(e.target)) { kbUpdate(); setTimeout(() => { kbUpdate(); reveal(); }, 350); } });
+  document.addEventListener('focusout', () => setTimeout(kbUpdate, 100));
+}
 
 function render() {
   const v = S.view in VIEWS ? S.view : 'search';
@@ -1498,7 +1653,7 @@ const ACTS = {
   },
   stdel(id) {
     const it = S.staples.items.find(x => x.id === id);
-    if (!it || !confirm(`Удалить «${it.name}» из «Без рецептов»?`)) return;
+    if (!it || !confirm(`Удалить «${it.name}» из «Магазина»?`)) return;
     S.staples.items = S.staples.items.filter(x => x.id !== id);
     delete S.picks[id];
     save(); $('#dlg').close(); render(); toast('Удалено');

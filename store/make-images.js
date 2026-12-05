@@ -26,7 +26,7 @@ const RECIPES = [
     ing('яблоко', 4, 'шт', 'Овощи и фрукты'), ing('яйцо', 4, 'шт', 'Молочное и яйца'), ing('сахар', 200, 'г', 'Бакалея'), ing('мука', 160, 'г', 'Бакалея')], ['Взбить яйца с сахаром.', 'Добавить муку.', 'Залить яблоки тестом и испечь.']),
 ];
 const DATA = {
-  dataVersion: 3, recipes: RECIPES, menu: { borsch: 6, kotlety: 4, pure: 4, bliny: 4, salat: 2 }, view: 'menu',
+  dataVersion: 4, recipes: RECIPES, menu: { borsch: 6, kotlety: 4, pure: 4, bliny: 4, salat: 2 }, view: 'menu',
   settings: { key: 'demo' }, hints: { vpn: 1 },
 };
 

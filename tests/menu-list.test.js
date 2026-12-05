@@ -308,3 +308,60 @@ test('«Поделиться» с Android открывает разбор ссы
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+test('один продукт — одна строка: «Яйца» из «Магазина», «яйца» вручную и «яйцо» из рецепта складываются', async () => {
+  const OMLET = recipe('o', 'Омлет', 'Завтраки', 2, [ing('яйцо', 3, 'шт', 'Молочное и яйца'), ing('картофель', 2, 'шт', 'Овощи и фрукты'), ing('молоко', 100, 'мл', 'Молочное и яйца')]);
+  const p = await open({ data: { recipes: [OMLET], menu: {}, view: 'staples', settings: { key: 'x' } } });
+  // сначала — «Магазин» и ручное добавление, потом — список по меню
+  const plus = async n => p.locator('.strow', { hasText: n }).first().locator('[data-act=stqty][data-d="1"]').click();
+  await plus('Яйца'); await plus('Картофель'); await plus('Молоко');
+  await p.click('[data-act=stadd]');
+  await go(p, 'list');
+  await p.fill('#an', 'яйца 5'); await p.press('#an', 'Enter');
+  let L = items(await state(p));
+  assert.equal(L['яйца'].qty, 15, 'вручную — к той же строке');
+  await go(p, 'menu');
+  await p.click('.item:has-text("Омлет") [data-act=pick], .item:has-text("Омлет")');
+  if (!(await state(p)).menu.o) await p.evaluate(() => { window.__cub.state.menu.o = 2; });
+  await p.evaluate(() => { window.__cub.buildList(); });
+  const list = (await state(p)).list.items;
+  const eggs = list.filter(i => /^яйц/.test(i.name));
+  assert.equal(eggs.length, 1, 'одна строка яиц: ' + list.map(i => i.name).join(', '));
+  assert.equal(eggs[0].qty, 18, '3 по рецепту + 10 из «Магазина» + 5 вручную');
+  assert.equal(eggs[0].extra, 15, 'добавку можно убрать отдельно');
+  const potato = list.filter(i => i.name.startsWith('картоф'));
+  assert.equal(potato.length, 1, 'кг из «Магазина» и шт из рецепта — одна строка');
+  assert.ok(potato[0].approx);
+  const milk = list.filter(i => i.name === 'молоко');
+  assert.equal(milk.length, 1);
+  assert.equal(milk[0].qty, 2100, '2 л + 100 мл');
+  // список пересобирается ещё раз — ничего не удваивается
+  await p.evaluate(() => { window.__cub.buildList(); });
+  assert.equal((await state(p)).list.items.find(i => /^яйц/.test(i.name)).qty, 18);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('клавиатура не закрывает окно: шторка встаёт над ней, поле видно, нижнее меню прячется', async () => {
+  const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } }, touch: true });
+  await p.click('[data-act=stnew]');
+  await p.focus('#sn');
+  // Android с interactive-widget=resizes-content: открытая клавиатура уменьшает страницу
+  await p.setViewportSize({ width: 390, height: 430 });
+  await p.waitForTimeout(500);
+  const r = await p.evaluate(() => {
+    const d = document.querySelector('#dlg').getBoundingClientRect(), f = document.querySelector('#sn').getBoundingClientRect();
+    return { dlgBottom: d.bottom, fieldTop: f.top, fieldBottom: f.bottom, h: innerHeight, kb: document.body.classList.contains('kb'),
+      tabs: getComputedStyle(document.querySelector('.tabs')).display, save: document.querySelector('[data-act=stsave]').getBoundingClientRect().bottom };
+  });
+  assert.ok(r.dlgBottom <= r.h + 1, `окно над клавиатурой: ${JSON.stringify(r)}`);
+  assert.ok(r.fieldTop >= 0 && r.fieldBottom <= r.h, 'поле видно');
+  assert.ok(r.kb && r.tabs === 'none', 'нижнее меню спрятано');
+  // клавиатура закрылась — меню на месте
+  await p.evaluate(() => document.activeElement.blur());
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(300);
+  assert.notEqual(await p.evaluate(() => getComputedStyle(document.querySelector('.tabs')).display), 'none');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

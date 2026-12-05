@@ -158,7 +158,7 @@ test('копия старой версии данных при восстано�
   await Promise.all([p.waitForNavigation(), p.locator('#bklist .strow', { hasText: 'Конец дня' }).locator('[data-act=bkrestore]').click()]);
   await p.waitForFunction(() => window.__cub);
   const s = await state(p);
-  assert.equal(s.dataVersion, 3);
+  assert.equal(s.dataVersion, Number(require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8').match(/const DATA_VERSION = (\d+)/)[1]));
   assert.equal(s.recipes.length, old.recipes.length);
   assert.ok(await p.evaluate(() => localStorage.getItem('cub.v1.backup.1')), 'копия старой версии перед миграцией');
   assert.deepEqual(p.errs, []);
