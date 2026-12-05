@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 38;
+const VERSION = 39;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1212,13 +1212,12 @@ ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем 
     const add = '<button class="btn wide" data-act="addrec">+ Добавить рецепт</button>';
     if (!S.recipes.length) return `<div class="empty"><b>Пока нет рецептов</b>Найдите блюда на вкладке «Поиск» и нажмите «Сохранить» — или добавьте свой рецепт: ссылкой, текстом из сообщения или вручную.</div>
 <div class="row" style="flex-direction:column;gap:10px"><button class="btn primary wide" data-go="search">Искать рецепты</button>${add}</div>`;
-    return `<div class="row" style="justify-content:space-between;align-items:center;margin:4px 0 8px"><p class="hint" style="margin:0">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>
-<button class="btn sm" data-act="addrec">+ Добавить</button></div>` +
-      byDish().map(([cat, list]) => `<h2 class="cat">${esc(cat)} · ${list.length}</h2>` + list.map(r => `
+    return `<p class="hint">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>` +
+      byDish().map(([cat, list]) => `<h2 class="cat">${esc(cat)} · ${list.length}</h2><div class="group">` + list.map(r => `
 <div class="item" data-act="open" data-id="${r.id}" role="button" tabindex="0">
   <div class="t"><b>${esc(r.title)}</b><small>${portions(r.servings)} · ${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}${S.menu[r.id] ? ' · в меню' : ''}</small></div>
-  <span class="q">›</span>
-</div>`).join('')).join('');
+  ${CHEVRON}
+</div>`).join('') + '</div>').join('') + add.replace('class="btn wide"', 'class="btn wide" style="margin-top:14px"');
   },
 
   menu() {
@@ -1237,7 +1236,7 @@ ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем 
   }).join('')}
   <div class="row"><button class="btn primary" data-act="suggest" ${total ? '' : 'disabled'}>${total ? `Предложить ${total} ${plural(total, 'блюдо', 'блюда', 'блюд')}` : 'Выберите количество'}</button></div>
 </div>
-${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
+${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` + list.map(r => {
   const on = r.id in S.menu;
   return `
 <div class="item ${on ? 'on' : ''}" data-act="pick" data-id="${r.id}" role="checkbox" aria-checked="${on}" tabindex="0">
@@ -1245,9 +1244,9 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
   <div class="t"><b>${esc(r.title)}</b><small>${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}</small></div>
   ${on ? `<div class="step"><button data-act="serv" data-id="${r.id}" data-d="-1" aria-label="Меньше порций">−</button><span>${portions(S.menu[r.id])}</span><button data-act="serv" data-id="${r.id}" data-d="1" aria-label="Больше порций">+</button></div>` : ''}
 </div>`;
-}).join('')).join('')}
+}).join('') + '</div>').join('')}
 <div class="sticky row">
-  <button class="btn primary" style="flex:1" data-act="build" ${sel ? '' : 'disabled'}>В список покупок${sel ? ` (${sel})` : ''}</button>
+  <button class="btn primary" style="flex:1" data-act="build" ${sel ? '' : 'disabled'}>В список покупок${sel ? ` · ${sel}` : ''}</button>
   ${sel ? `<button class="btn" data-act="clearmenu">Сбросить</button>` : ''}
 </div>`;
   },
@@ -1270,7 +1269,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2>` + list.map(r => {
     const L = S.list;
     const addForm = `<form id="af" class="search" autocomplete="off">
   <input id="an" type="text" enterkeyhint="done" placeholder="Добавить: хлеб, молоко 1 л, яйца 10" aria-label="Добавить продукт">
-  <button class="btn">Добавить</button>
+  <button class="btn primary">Добавить</button>
 </form>`;
     if (!L || !L.items.length) return `${addForm}<div class="empty"><b>Список пуст</b>Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Продукты» или добавьте продукт вручную.</div><div class="row"><button class="btn primary" data-go="menu">Выбрать блюда</button><button class="btn" data-go="staples">Без рецептов</button></div>`;
     const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));

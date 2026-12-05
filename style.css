@@ -119,7 +119,7 @@ select{padding:0 12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px 0;min-height:32px}
 .ing{list-style:none;margin:6px 0 0;padding:0}
-.ing li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.ing li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .ing li:last-child{border-bottom:0}
 .q{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
 .note{background:linear-gradient(180deg,var(--soft),color-mix(in srgb,var(--soft) 70%,var(--card)));border-radius:14px;padding:12px 14px;margin:12px 0;border:1px solid var(--line-2)}
@@ -143,19 +143,31 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
   transition:transform .12s,box-shadow .15s,background .15s;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .item:active{transform:scale(.985)}
 .item.on{background:linear-gradient(180deg,var(--card),color-mix(in srgb,var(--soft) 55%,var(--card)));border-color:color-mix(in srgb,var(--accent-2) 22%,transparent)}
+/* в карточке категории (.group): строки без своих рамок, с разделителем и полоской у выбранной — как в «Продуктах» */
+.group .item{margin:0;border:0;border-radius:0;box-shadow:none;min-height:60px;position:relative}
+.group .item:active{transform:none;background:var(--card-2)}
+.group .item+.item::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
+.group .item.on{background:linear-gradient(90deg,color-mix(in srgb,var(--soft) 90%,var(--card)),var(--card))}
+.group .item.on::after{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--accent-2)}
+.item .chev{color:var(--muted);flex:none}
 .item .t{flex:1}
 .item .t b{display:block;font-weight:600}
-.item .t small{color:var(--muted)}
-.chk{width:26px;height:26px;border-radius:8px;border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);flex:none;display:grid;place-items:center;
+.item .t small{color:var(--muted);font-size:12.5px}
+.chk{width:30px;height:30px;border-radius:9px;border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);flex:none;display:grid;place-items:center;
   background:var(--card);transition:background .15s,border-color .15s}
 .on .chk{background:var(--btn);border-color:transparent;box-shadow:0 2px 6px -2px color-mix(in srgb,var(--accent) 70%,transparent)}
-.on .chk::after{content:"";width:7px;height:12px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.on .chk::after{content:"";width:8px;height:14px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+/* обычные флажки (настройки категорий) — в том же виде, что флажки строк */
+input[type=checkbox]{-webkit-appearance:none;appearance:none;width:26px;height:26px;margin:0;flex:none;border-radius:8px;cursor:pointer;
+  border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);background:var(--card);transition:background .15s,border-color .15s;vertical-align:middle}
+input[type=checkbox]:checked{border-color:transparent;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat,var(--btn)}
+input[type=checkbox]:focus-visible{outline:3px solid color-mix(in srgb,var(--tomato) 80%,transparent);outline-offset:2px}
 .step{display:flex;align-items:center;gap:2px;flex:none}
 .step button{width:36px;height:36px;border:0;border-radius:11px;background:var(--soft);color:var(--accent);
   font-size:20px;font-weight:700;cursor:pointer;box-shadow:var(--hi);transition:transform .1s}
 .step button:active:not(:disabled){transform:scale(.92);background:var(--soft-2)}
 .step button:disabled{opacity:.35;cursor:default}
-.step span{min-width:52px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.step span{min-width:56px;padding:0 4px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
 
 .suggest{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .sticky{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));margin-top:16px;z-index:3;
@@ -171,14 +183,15 @@ body.kb .sticky{position:static}
 h2.cat{font-size:13px;font-weight:700;color:var(--muted);margin:20px 4px 6px;letter-spacing:.02em;text-transform:none}
 h2.block{font-size:18px;color:var(--accent);margin:24px 2px 0;letter-spacing:-.01em}
 h2.block+h2.cat{margin-top:8px}
-.buy{display:flex;align-items:center;gap:12px;padding:11px 10px 11px 14px;background:var(--card);
+.buy{display:flex;align-items:center;gap:12px;padding:8px 10px 8px 14px;min-height:56px;background:var(--card);
   border:1px solid var(--line-2);border-top:0;cursor:pointer;position:relative;touch-action:pan-y;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background .15s}
 h2.cat+.buy,:not(.buy)+.buy{border-top:1px solid var(--line-2);border-radius:var(--r) var(--r) 0 0}
 .buy:has(+ :not(.buy)),.buy:last-child{border-radius:0 0 var(--r) var(--r);box-shadow:var(--sh-1)}
 h2.cat+.buy:has(+ :not(.buy)),:not(.buy)+.buy:has(+ :not(.buy)),h2.cat+.buy:last-child{border-radius:var(--r)}
-.buy+.buy::before{content:"";position:absolute;left:52px;right:12px;top:0;border-top:1px solid var(--line)}
-.buy .t{flex:1}
+.buy+.buy::before{content:"";position:absolute;left:14px;right:0;top:0;border-top:1px solid var(--line)}
+.buy .t{flex:1;font-weight:600}
+.buy .t small{font-weight:400}
 .buy .t small{display:block;color:var(--muted);font-size:12.5px}
 .buy .q{font-size:15px;color:var(--ink);font-weight:650}
 .buy.on{background:color-mix(in srgb,var(--card) 70%,var(--bg))}
@@ -221,7 +234,8 @@ dialog[open]{animation:pop .2s ease-out}
 #toast button{border:0;background:none;color:#a9cdf2;font-weight:700;padding:6px 2px;cursor:pointer;white-space:nowrap}
 
 .tag{background:var(--soft);color:var(--accent);border-radius:7px;padding:1px 7px;font-weight:600;font-size:13px}
-.plan{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.plan{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;min-height:52px;border-bottom:1px solid var(--line)}
+.plan:has(+ :not(.plan)){border-bottom:0}
 .plan small{color:var(--muted)}
 .home-btn{width:40px;height:40px;flex:none;border:0;border-radius:12px;background:transparent;color:var(--muted);
   display:grid;place-items:center;cursor:pointer;margin-right:-6px;transition:background .15s}
@@ -279,7 +293,7 @@ dialog[open]{animation:pop .2s ease-out}
 .stchk.on{border-color:transparent;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/18px no-repeat,var(--btn);
   box-shadow:0 2px 6px -2px color-mix(in srgb,var(--accent) 70%,transparent)}
 .sw{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);flex:none;white-space:nowrap}
-.sw input{width:20px;height:20px;accent-color:var(--accent-2)}
+.sw input{width:26px;height:26px}
 
 /* Изменение рецепта с AI: что поменялось */
 .dlg-actions{position:sticky;bottom:0;z-index:1;background:var(--card);margin:10px -18px -18px;padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
@@ -327,7 +341,7 @@ ol.diff li.add::marker{color:var(--accent)}
 /* Настройки: одна страница, похожие настройки собраны в группы с заголовком */
 .setsec{margin:0 0 28px}
 .setsec+.setsec{padding-top:20px;border-top:1px solid var(--line)}
-.sethead{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:19px;font-weight:650;letter-spacing:-.01em}
+.sethead{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:18px;font-weight:700;color:var(--accent);letter-spacing:-.01em}
 .seticon{flex:none;width:34px;height:34px;border-radius:10px;background:var(--soft);display:grid;place-items:center;font-size:18px}
 .setsec>label.f:first-of-type{margin-top:12px}
 .setver{text-align:center}
