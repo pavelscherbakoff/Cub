@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 24;
+const VERSION = 25;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -895,7 +895,7 @@ const VIEWS = {
     const noKey = !S.settings.key;
     return `
 <form id="sf" class="search" role="search">
-  <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Борщ, ужин из курицы… или ссылка на рецепт" value="${esc(S.query)}" aria-label="Что приготовить">
+  <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Блюдо или ссылка" value="${esc(S.query)}" aria-label="Что приготовить">
   <button class="btn primary" ${busy ? 'disabled' : ''}>Найти</button>
 </form>
 ${noKey ? `<div class="note">Для поиска нужен бесплатный ключ Gemini. <a href="#" data-go="settings">Открыть настройки</a></div>` : ''}
