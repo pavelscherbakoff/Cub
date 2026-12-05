@@ -40,9 +40,9 @@ test('просьба → видно, что поменялось → сохра�
   assert.match(prompts[0], /замени сливки на кефир/);
   assert.match(prompts[0], /"сливки"/, 'Gemini получает текущий рецепт');
   assert.equal((await state(p)).recipes[0].ingredients[1].name, 'сливки', 'до «Сохранить» рецепт не меняется');
-  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.add span:first-child', x => x.map(e => e.textContent.trim())), ['кефир']);
-  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.del span:first-child', x => x.map(e => e.textContent.trim())), ['сливки']);
-  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.chg span:first-child', x => x.map(e => e.textContent.trim())), ['мука']);
+  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.add span:first-child', x => x.map(e => e.textContent.trim())), ['Кефир']);
+  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.del span:first-child', x => x.map(e => e.textContent.trim())), ['Сливки']);
+  assert.deepEqual(await p.$$eval('#dlg .ing.diff li.chg span:first-child', x => x.map(e => e.textContent.trim())), ['Мука']);
   assert.match(await p.textContent('#dlg .diff-sum'), /добавлено 1 · убрано 1 · изменено количество: 1 · шаги: 3, новых или переписанных 1/);
 
   // ещё одна правка поверх черновика

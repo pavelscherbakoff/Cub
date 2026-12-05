@@ -80,8 +80,9 @@ test('ручные продукты, «есть дома», «всегда ес�
   await p.click('.buy:has-text("соль") [data-act=have]'); await p.click('[data-act=pantry]'); await p.click('[data-act=close]');
   L = items(await state(p));
   assert.equal(L['картофель'].have, 300);
+  assert.ok((await p.$$eval('.buy .t', x => x.map(e => e.textContent))).some(t => t.startsWith('Картофель')), 'на экране — с заглавной, в данных — строчными');
   assert.ok(L['соль'].haveAll);
-  assert.match(await p.evaluate(() => window.__cub.listText()), /☐ картофель — 300 г/, 'в списке только недостающее');
+  assert.match(await p.evaluate(() => window.__cub.listText()), /☐ Картофель — 300 г/, 'в списке только недостающее');
 
   await go(p, 'menu'); await p.click('[data-act=build]');
   L = items(await state(p));
@@ -95,8 +96,8 @@ test('ручные продукты, «есть дома», «всегда ес�
   assert.equal(items(await state(p))['яйцо'].qty, 3, 'добавку можно убрать из строки рецепта');
 
   const text = await p.evaluate(() => window.__cub.listText());
-  assert.match(text, /☐ картофель — 600 г/, 'отметка «есть дома» действует только для одного списка');
-  assert.doesNotMatch(text, /соль/);
+  assert.match(text, /☐ Картофель — 600 г/, 'отметка «есть дома» действует только для одного списка');
+  assert.doesNotMatch(text, /соль/i);
   assert.equal(text.match(/^Молочное и яйца:/gm).length, 1, 'каждый отдел один раз');
 
   const parsed = await p.evaluate(() => ['сыр 300г', '1,5 кг муки', 'сметана — 2 пачки', 'вода'].map(window.__cub.parseManual));

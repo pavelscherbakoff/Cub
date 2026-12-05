@@ -4,7 +4,7 @@
 // - Долгое нажатие (или правая кнопка мыши) — меню действий для строки, рецепта, позиции «Без рецептов».
 // - Перетаскивание за ручку — порядок категорий «Без рецептов» в настройках.
 (() => {
-  const { ACTS, go, render, save, toast, esc, fmtQty, fmtSt, stCat } = window.CubApp;
+  const { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat } = window.CubApp;
   const $ = s => document.querySelector(s);
   const st = () => window.CubApp.S;
   const ORDER = ['search', 'recipes', 'menu', 'staples', 'list'];
@@ -60,8 +60,8 @@
     return {
       right: { label: i.done ? 'Вернуть' : 'Куплено', run: () => ACTS.tick(i.id) },
       left: i.manual
-        ? { label: 'Удалить', cls: '', run: () => withUndo(`Удалено: ${i.name}`, () => ACTS.delitem(i.id)) }
-        : { label: 'Есть дома', cls: 'home', run: () => withUndo(`Есть дома: ${i.name}`, () => ACTS.haveall(i.id)) },
+        ? { label: 'Удалить', cls: '', run: () => withUndo(`Удалено: ${cap(i.name)}`, () => ACTS.delitem(i.id)) }
+        : { label: 'Есть дома', cls: 'home', run: () => withUndo(`Есть дома: ${cap(i.name)}`, () => ACTS.haveall(i.id)) },
     };
   }
 
@@ -175,15 +175,15 @@
     const id = el.dataset.id;
     if (el.matches('.buy')) {
       const i = listItem(id); if (!i) return null;
-      if (el.dataset.act === 'have') return { title: i.name, items: [
+      if (el.dataset.act === 'have') return { title: cap(i.name), items: [
         ['cart', 'Нужно купить', () => ACTS.haveall(i.id)],
         ['home', 'Есть дома…', () => ACTS.have(i.id)]] };
-      return { title: i.name, items: [
+      return { title: cap(i.name), items: [
         [i.done ? 'undo' : 'check', i.done ? 'Вернуть в покупки' : 'Куплено', () => ACTS.tick(i.id)],
         !i.manual && ['home', 'Есть дома…', () => ACTS.have(i.id)],
         !i.manual && ['pin', 'Всегда есть дома', () => ACTS.pantry(i.id)],
         !i.manual && i.extra && ['minus', `Убрать добавленное (${fmtQty(i.extra, i.unit)})`, () => withUndo('Добавленное убрано', () => ACTS.delextra(i.id)), 'danger'],
-        i.manual && ['trash', 'Удалить из списка', () => withUndo(`Удалено: ${i.name}`, () => ACTS.delitem(i.id)), 'danger']] };
+        i.manual && ['trash', 'Удалить из списка', () => withUndo(`Удалено: ${cap(i.name)}`, () => ACTS.delitem(i.id)), 'danger']] };
     }
     if (el.matches('.item')) {
       const r = st().recipes.find(x => x.id === id); if (!r) return null;
@@ -197,7 +197,7 @@
     const sid = el.querySelector('.stname').dataset.id;
     const it = st().staples.items.find(x => x.id === sid); if (!it) return null;
     const c = stCat(it.cat), picked = !!st().picks[sid];
-    return { title: it.name, items: [
+    return { title: cap(it.name), items: [
       picked ? ['minus', 'Не покупать', () => { delete st().picks[sid]; save(); render(); }]
         : ['plus', c.count ? `Купить${it.usual ? ' ' + fmtSt(it.usual, it.unit) : ''}` : 'Купить',
           () => c.count ? ACTS.stqty(sid, { dataset: { d: '1' } }) : ACTS.stcheck(sid)],
