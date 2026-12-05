@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 3; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 27;
+const VERSION = 28;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -61,6 +61,7 @@ const blank = () => ({
   recipes: [], results: [], query: '', menu: {}, list: null, view: 'search',
   settings: { key: '', model: '' },
 });
+let loaded = 'ok'; // 'ok' | 'empty' — данных нет | 'unreadable' — прочитать не удалось (тогда предложим копию)
 function load() {
   const raw = localStorage.getItem(LS_KEY);
   try {
@@ -73,6 +74,7 @@ function load() {
   } catch (e) { /* повреждено */ }
   // данные есть, но прочитать не удалось — сохраняем копию, прежде чем начать с нуля
   if (raw) try { localStorage.setItem(LS_KEY + '.unreadable', raw); } catch (e) { /* нет места */ }
+  loaded = raw ? 'unreadable' : 'empty';
   return { ...blank(), dataVersion: DATA_VERSION };
 }
 let S = load();
@@ -81,8 +83,98 @@ function save() {
   if (readOnly) return;
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch (e) { toast('Не удалось сохранить: ' + e.message); }
+  backupSoon();
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ---------- Резервные копии (IndexedDB) ----------
+// После каждого изменения (через BK.delay после последнего) копия данных пишется в IndexedDB этого телефона:
+// «latest» — последняя, «day-ГГГГ-ММ-ДД» — по одной на день (хранятся BK.days последних дней),
+// «wipe» — перед «Удалить все данные», «restore» — перед восстановлением, «found» — копия, найденная при запуске
+// без данных. Пустые данные не пишутся, чтобы не затереть хорошую копию. Копии — это сырой текст cub.v1:
+// при восстановлении он кладётся в localStorage, и приложение перезапускается (load → migrate, как обычно).
+// От очистки данных браузера копии не спасают: IndexedDB очищается вместе с localStorage.
+const BK = { db: 'cub-backup', store: 'copies', days: 7, delay: 1500 };
+let bkTimer = null, bkDb = null;
+function bkOpen() {
+  return bkDb = bkDb || new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB недоступна'));
+    const q = indexedDB.open(BK.db, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore(BK.store);
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => rej(q.error);
+  }).catch(e => { bkDb = null; throw e; });
+}
+// fn(store) делает запросы; если вернёт запрос — его результат станет результатом транзакции
+const bkTx = (mode, fn) => bkOpen().then(db => new Promise((res, rej) => {
+  const tx = db.transaction(BK.store, mode);
+  let out; const r = fn(tx.objectStore(BK.store));
+  if (r) r.onsuccess = () => { out = r.result; };
+  tx.oncomplete = () => res(out);
+  tx.onerror = tx.onabort = () => rej(tx.error);
+}));
+const worthKeeping = d => !!(d && ((d.recipes || []).length || (d.list && (d.list.items || []).length)
+  || Object.keys(d.picks || {}).length || (d.settings && d.settings.key)));
+const dayKey = t => { const d = new Date(t); return `day-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function backupSoon() { clearTimeout(bkTimer); bkTimer = setTimeout(backupNow, BK.delay); }
+// Данные берутся в момент вызова (синхронно), запись идёт в фоне
+function backupNow(kind) {
+  clearTimeout(bkTimer); bkTimer = null;
+  if (readOnly || !worthKeeping(S)) return Promise.resolve(false);
+  const at = Date.now(), rec = { at, text: JSON.stringify(S), recipes: S.recipes.length, dataVersion: S.dataVersion };
+  return bkTx('readwrite', st => {
+    if (typeof kind === 'string') { st.put({ ...rec, id: kind, kind }, kind); return; }
+    st.put({ ...rec, id: 'latest', kind: 'latest' }, 'latest');
+    st.put({ ...rec, id: dayKey(at), kind: 'day' }, dayKey(at));
+    const keys = st.getAllKeys();
+    keys.onsuccess = () => keys.result.filter(k => String(k).startsWith('day-')).sort().reverse().slice(BK.days).forEach(k => st.delete(k));
+  }).then(() => { fillBackups(); return true; }).catch(() => false);
+}
+const bkList = () => bkTx('readonly', st => st.getAll()).then(l => (l || []).sort((a, b) => b.at - a.at || (b.kind === 'latest') - (a.kind === 'latest')));
+// Свернули или закрыли приложение — не ждём паузы, пишем сразу
+document.addEventListener('visibilitychange', () => { if (document.hidden && bkTimer) backupNow(); });
+addEventListener('pagehide', () => { if (bkTimer) backupNow(); });
+const BK_NAMES = { latest: 'Последнее изменение', wipe: 'Перед удалением всех данных', restore: 'Перед восстановлением копии', found: 'Найдена при запуске' };
+const bkName = c => BK_NAMES[c.kind] || (dayKey(Date.now()) === c.id ? 'Сегодня' : 'Конец дня');
+const bkWhen = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const bkWhat = c => `${c.recipes} ${plural(c.recipes, 'рецепт', 'рецепта', 'рецептов')}`;
+// Список копий в настройках: дописывается после отрисовки, чтобы не ждать IndexedDB
+function fillBackups() {
+  if (!$('#bklist')) return;
+  bkList().then(list => {
+    const el = $('#bklist'); if (!el) return;
+    el.innerHTML = list.length ? list.map(c => `<div class="strow"><div class="stname"><b>${esc(bkName(c))}</b><small>${esc(bkWhen(c.at))} · ${esc(bkWhat(c))}</small></div>
+      <button class="btn" data-act="bkrestore" data-id="${esc(c.id)}" data-ask="1">Восстановить</button></div>`).join('')
+      : '<p class="hint" style="padding:0 12px">Копий пока нет: первая появится после первого изменения.</p>';
+  }).catch(() => { const el = $('#bklist'); if (el) el.innerHTML = '<p class="hint" style="padding:0 12px">В этом браузере копии недоступны.</p>'; });
+}
+async function restoreCopy(id, ask) {
+  const c = (await bkList()).find(x => x.id === id);
+  if (!c) return toast('Копия не найдена');
+  if (ask && !confirm(`Заменить данные копией от ${bkWhen(c.at)} (${bkWhat(c)})? Текущие данные сохранятся в копию «Перед восстановлением копии».`)) return;
+  if (id !== 'restore') await backupNow('restore');
+  try { localStorage.setItem(LS_KEY, c.text); } catch (e) { return toast('Не удалось восстановить: ' + e.message); }
+  location.reload();
+}
+// Запуск без данных (или с нечитаемыми), а копия есть — предложить восстановить
+async function offerBackup() {
+  if (loaded === 'ok' || worthKeeping(S)) return;
+  const c = (await bkList().catch(() => [])).find(x => x.kind !== 'found') ;
+  if (!c) return;
+  // копия откладывается отдельно: если отказаться, новые изменения её не затрут
+  await bkTx('readwrite', st => { st.put({ ...c, id: 'found', kind: 'found' }, 'found'); });
+  const d = $('#dlg');
+  if (d.open) return;
+  d.innerHTML = `<div class="dlg">
+  <h3 tabindex="-1" autofocus>Найдена резервная копия</h3>
+  <p>${loaded === 'unreadable' ? 'Данные приложения не удалось прочитать.' : 'В приложении нет данных.'} На этом телефоне есть копия от ${esc(bkWhen(c.at))}: ${esc(bkWhat(c))}.</p>
+  <div class="row">
+    <button class="btn primary" data-act="bkrestore" data-id="found">Восстановить</button>
+    <button class="btn" data-act="close">Не нужно</button>
+  </div>
+  <p class="hint">Копию можно восстановить и потом: Настройки → Резервные копии.</p></div>`;
+  d.showModal();
+}
 
 // ---------- Утилиты ----------
 const $ = s => document.querySelector(s);
@@ -1071,6 +1163,9 @@ ${(S.pantry || []).length ? `<p class="hint">Эти продукты не поп
   : '<p class="hint">Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».</p>'}
 <label class="f">Данные</label>
 <p class="hint">Рецептов: ${S.recipes.length}. Всё хранится в памяти этого телефона.</p>
+<label class="f">Резервные копии</label>
+<p class="hint">Копия делается сама после каждого изменения и хранится на этом телефоне: последняя и по одной за каждый из 7 последних дней. Она спасает от ошибок и случайного удаления, но пропадёт вместе с данными, если очистить данные браузера или удалить приложение.</p>
+<div class="group" id="bklist"><p class="hint" style="padding:0 12px">Загрузка…</p></div>
 <button class="btn danger" data-act="wipe">Удалить все данные</button>
 <p class="hint">Версия приложения: ${VERSION}</p>`;
   },
@@ -1082,6 +1177,7 @@ function render() {
   document.title = 'Корзинка — ' + TITLES[v];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v));
   $('#main').innerHTML = VIEWS[v]();
+  fillBackups();
 }
 function go(v) {
   const from = S.view;
@@ -1444,8 +1540,10 @@ const ACTS = {
   },
   wipe() {
     if (!confirm('Удалить все рецепты, меню, список покупок и ключ с этого телефона?')) return;
-    S = blank(); ensureState(); save(); render(); toast('Данные удалены');
+    backupNow('wipe'); // данные берутся сразу, до удаления
+    S = blank(); ensureState(); S.view = 'settings'; save(); render(); toast('Данные удалены. Вернуть можно в «Резервных копиях» ниже.');
   },
+  bkrestore(id, b) { restoreCopy(id, !!b.dataset.ask); },
 };
 
 document.addEventListener('click', e => {
@@ -1517,6 +1615,7 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.c
 
 migrate();
 render();
+offerBackup().catch(() => {});
 
 // Рецепт, присланный через «Поделиться» (Android): ссылка или текст
 {
@@ -1547,5 +1646,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, get S() { return S; } };
 // для тестов
-window.__cub = { addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
+window.__cub = { backupNow, bkList, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, googleProxy, needOf, listText, get state() { return S; } };
 }
