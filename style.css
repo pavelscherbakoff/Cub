@@ -9,12 +9,12 @@
   color-scheme:light dark;
   --bg:#f2eee5;--bg-2:#e9e4d8;
   --card:#fffdf8;--card-2:#f7f3ea;
-  --ink:#1c2420;--ink-2:#3d4740;--muted:#6c736c;
+  --ink:#1c2420;--ink-2:#3d4740;--muted:#60675f;
   --line:rgba(58,48,28,.11);--line-2:rgba(58,48,28,.06);
   --accent:#2c4d6e;--accent-2:#3b6489;--accent-3:#5a84ab;
   --soft:#e2e9f0;--soft-2:#d2dde9;
   --seg-on:var(--card); /* выбранный пункт переключателя «Всё / Еда / Для дома» */
-  --tomato:#cf4f3c;--amber:#a8691f;--amber-soft:#f4e6cf;
+  --tomato:#b8412f;--amber:#a8691f;--amber-soft:#f4e6cf;
   --hdr:linear-gradient(165deg,#3a5f84 0%,#2d4c6c 55%,#233c57 100%);
   --btn:linear-gradient(180deg,#41698f 0%,#2f5072 100%);
   --sh-1:0 1px 1px rgba(46,36,16,.04),0 2px 6px -2px rgba(46,36,16,.10);
@@ -79,7 +79,7 @@ main.in-r{animation:in-r .22s ease-out}
   background:color-mix(in srgb,var(--card) 96%,var(--bg));
   border-top:1px solid var(--line);padding:0 4px env(safe-area-inset-bottom);box-shadow:0 -8px 24px -18px rgba(46,36,16,.35)}
 .tabs button{border:0;background:none;padding:7px 0 6px;display:flex;flex-direction:column;align-items:center;
-  gap:3px;font-size:11px;white-space:nowrap;color:var(--muted);cursor:pointer;min-height:58px}
+  gap:3px;font-size:12px;white-space:nowrap;color:var(--muted);cursor:pointer;min-height:58px}
 .tabs svg{width:22px;height:22px;fill:currentColor;box-sizing:content-box;padding:3px 16px;border-radius:14px;transition:background .2s,color .2s}
 .tabs button.on{color:var(--accent);font-weight:650}
 .tabs button.on svg{background:var(--soft-2);color:var(--accent)}
@@ -131,7 +131,7 @@ details summary{cursor:pointer;color:var(--accent-2);font-weight:600;padding:6px
 .busy .lbl{flex:1;min-width:0}
 .busy .sec{font-variant-numeric:tabular-nums;font-size:.85em}
 .busy .btn{padding:6px 12px;min-height:0;font-size:.85em}
-.btn.sm{padding:6px 14px;min-height:34px;font-size:14px}
+.btn.sm{padding:6px 14px;min-height:40px;font-size:14px}
 .note.vpn .row{margin-top:8px}
 .spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent-2);
   animation:sp .9s linear infinite;flex:none}
@@ -163,7 +163,7 @@ input[type=checkbox]{-webkit-appearance:none;appearance:none;width:26px;height:2
 input[type=checkbox]:checked{border-color:transparent;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat,var(--btn)}
 input[type=checkbox]:focus-visible{outline:3px solid color-mix(in srgb,var(--tomato) 80%,transparent);outline-offset:2px}
 .step{display:flex;align-items:center;gap:2px;flex:none}
-.step button{width:36px;height:36px;border:0;border-radius:11px;background:var(--soft);color:var(--accent);
+.step button{width:44px;height:44px;border:0;border-radius:11px;background:var(--soft);color:var(--accent);
   font-size:20px;font-weight:700;cursor:pointer;box-shadow:var(--hi);transition:transform .1s}
 .step button:active:not(:disabled){transform:scale(.92);background:var(--soft-2)}
 .step button:disabled{opacity:.35;cursor:default}
@@ -221,6 +221,8 @@ dialog[open]{animation:pop .2s ease-out}
 .dlg{padding:14px 18px 18px}
 .dlg h3{margin:0 0 6px;font-size:19px;font-weight:650;letter-spacing:-.01em}
 .dlg h3:focus{outline:none}
+.dlg-foot{margin-top:16px;padding-top:8px;border-top:1px solid var(--line)}
+.dlg-foot .btn.danger{padding-left:0}
 .dlg ol{padding-left:20px}
 .dlg ol li{margin:6px 0}
 
@@ -245,7 +247,7 @@ dialog[open]{animation:pop .2s ease-out}
 /* «Без рецептов» */
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:color-mix(in srgb,var(--ink) 7%,transparent);
   border-radius:13px;padding:3px;gap:3px;margin-bottom:12px;box-shadow:inset 0 1px 2px rgba(46,36,16,.08)}
-.seg button{min-height:38px;border:0;border-radius:10px;background:transparent;color:var(--ink-2);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background .2s,box-shadow .2s}
+.seg button{min-height:44px;border:0;border-radius:10px;background:transparent;color:var(--ink-2);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background .2s,box-shadow .2s}
 [data-add] .seg{margin:6px 0 4px}
 [data-add] textarea{min-height:110px}
 .acard{margin:12px 0 0}
@@ -292,7 +294,7 @@ dialog[open]{animation:pop .2s ease-out}
 .stchk{width:30px;height:30px;margin-right:6px;flex:none;border:2px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:9px;background:var(--card);cursor:pointer;transition:background .15s}
 .stchk.on{border-color:transparent;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/18px no-repeat,var(--btn);
   box-shadow:0 2px 6px -2px color-mix(in srgb,var(--accent) 70%,transparent)}
-.sw{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);flex:none;white-space:nowrap}
+.sw{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-size:13px;color:var(--muted);flex:none;white-space:nowrap}
 .sw input{width:26px;height:26px}
 
 /* Изменение рецепта с AI: что поменялось */

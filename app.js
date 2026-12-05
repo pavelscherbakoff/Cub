@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 39;
+const VERSION = 40;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -196,6 +196,9 @@ function toast(msg, undo) {
     b.onclick = () => { t.classList.remove('show', 'act'); undo(); };
     t.append(b);
   }
+  // внизу закреплена кнопка («В список покупок») — уведомление над ней, а не поверх
+  const st = $('#main .sticky'), r = st && !document.body.classList.contains('kb') && st.getBoundingClientRect();
+  t.style.bottom = r && r.height && r.bottom > innerHeight - 200 ? `${Math.round(innerHeight - r.top + 8)}px` : '';
   t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), undo ? 5000 : 2600);
 }
@@ -1255,8 +1258,8 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
     const picked = Object.keys(S.picks).length;
     return `
 <input id="stq" type="search" autocomplete="off" enterkeyhint="search" placeholder="Найти: молоко, кофе, губки…" aria-label="Найти" value="${esc(stQ)}">
-<div class="seg st-show" role="tablist" aria-label="Что показать">${[['all', 'Все'], ['picked', `Выбрано${picked ? ` · ${picked}` : ''}`]].map(([k, l]) =>
-  `<button role="tab" aria-selected="${stShow === k}" class="${stShow === k ? 'on' : ''}" data-act="stshow" data-k="${k}">${l}</button>`).join('')}</div>
+<div class="seg st-show" role="group" aria-label="Что показать">${[['all', 'Все'], ['picked', `Выбрано${picked ? ` · ${picked}` : ''}`]].map(([k, l]) =>
+  `<button aria-pressed="${stShow === k}" class="${stShow === k ? 'on' : ''}" data-act="stshow" data-k="${k}">${l}</button>`).join('')}</div>
 <div id="stl">${staplesList()}</div>
 <button class="btn wide" data-act="stnew" style="margin-top:14px">+ Своя позиция</button>
 <div class="sticky row">
@@ -1278,8 +1281,8 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
     const buy = L.items.filter(i => needOf(i) > 0 && inSeg(i)), home = L.items.filter(i => needOf(i) <= 0 && inSeg(i));
     const done = buy.filter(i => i.done).length;
     const segCount = k => L.items.filter(i => needOf(i) > 0 && (k === 'all' || (k === 'home') === isHomeItem(i))).length;
-    const seg = hasHome && hasFood ? `<div class="seg" role="tablist" aria-label="Что показать">${[['all', 'Всё'], ['food', 'Еда'], ['home', 'Для дома']].map(([k, l]) =>
-      `<button role="tab" aria-selected="${listSeg === k}" class="${listSeg === k ? 'on' : ''}" data-act="listseg" data-k="${k}">${l} · ${segCount(k)}</button>`).join('')}</div>` : '';
+    const seg = hasHome && hasFood ? `<div class="seg" role="group" aria-label="Что показать">${[['all', 'Всё'], ['food', 'Еда'], ['home', 'Для дома']].map(([k, l]) =>
+      `<button aria-pressed="${listSeg === k}" class="${listSeg === k ? 'on' : ''}" data-act="listseg" data-k="${k}">${l} · ${segCount(k)}</button>`).join('')}</div>` : '';
     const xIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>';
     let block = '';
     const homeIcon = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 2 11.5l1.3 1.5L5 11.6V20h5v-5h4v5h5v-8.4l1.7 1.4 1.3-1.5zm5 15h-1v-5H8v5H7v-8.1l5-4.3 5 4.3z"/></svg>';
@@ -1348,7 +1351,7 @@ ${errBox()}
 <label class="f">Категории</label>
 <p class="hint">Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.</p>
 <div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="Переместить «${esc(c.name)}»: перетащите или стрелки вверх/вниз"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? 'еда' : 'для дома'} · ${S.staples.items.filter(i => i.cat === c.id).length} поз.</small></div>
-  <label class="sw"><input type="checkbox" data-catcount="${esc(c.id)}"${c.count ? ' checked' : ''}> по кол-ву</label>
+  <label class="sw"><input type="checkbox" data-catcount="${esc(c.id)}"${c.count ? ' checked' : ''}> числом</label>
   <button class="home-btn" data-act="catdel" data-id="${esc(c.id)}" aria-label="Удалить категорию ${esc(c.name)}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg></button></div>`).join('')}</div>
 <div class="row"><input id="ncn" type="text" autocomplete="off" placeholder="Своя категория: Аптека, Дача…" aria-label="Название новой категории" style="flex:1 1 180px">
   <select id="nck" aria-label="Тип категории" style="width:auto;flex:none"><option value="food">Еда</option><option value="home">Для дома</option></select>
@@ -1420,12 +1423,30 @@ function render() {
   fillBackups();
   if ($('#dlg').open && $('#dlg [data-add]')) openAdd();
 }
-function go(v) {
+// Каждая вкладка помнит, докуда её прокрутили (кроме «Продуктов»: там при входе всё свёрнуто)
+const scrollAt = {};
+function go(v, fromBack) {
   const from = S.view;
-  if (v === 'staples' && from !== 'staples') { stOpen = ''; stShow = 'all'; }
-  S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render(); window.scrollTo(0, 0);
+  if (from !== v) scrollAt[from] = window.scrollY;
+  if (v === 'staples' && from !== 'staples') { stOpen = ''; stShow = 'all'; scrollAt.staples = 0; }
+  S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render();
+  window.scrollTo(0, from === v ? window.scrollY : scrollAt[v] || 0);
   if (window.CubUI) CubUI.onGo(from, v);
+  if (!fromBack) navPush(v);
 }
+// «Назад» (Android): с любой вкладки — на «Поиск», с «Поиска» — выход. В истории браузера — одна запись поверх стартовой.
+const HOME = 'search';
+function navPush(v) {
+  const onTop = history.state && history.state.cubTab;
+  if (v === HOME) { if (onTop) history.back(); return; }
+  if (onTop) history.replaceState({ cubTab: v }, ''); else history.pushState({ cubTab: v }, '');
+}
+addEventListener('popstate', () => {
+  const d = $('#dlg');
+  // старые браузеры: «Назад» при открытом окне — закрыть окно и остаться на вкладке
+  if (d.open) { d.close(); if (S.view !== HOME) history.pushState({ cubTab: S.view }, ''); return; }
+  if (S.view !== HOME) go(HOME, true);
+});
 
 // ---------- Новый рецепт: текст/ссылка (Gemini) или вручную ----------
 // Ручной ввод: продукты по строке — «Мука 250 г», «Яйца — 3», «1,5 кг картофеля», «Соль по вкусу»
@@ -1446,8 +1467,8 @@ function manualRecipe(m) {
 function openAdd() {
   const d = $('#dlg'), a = addSt, noKey = !S.settings.key, mine = busyAt === 'add';
   const m = a.m, F = (id, k) => esc(m[k] || '');
-  const seg = `<div class="seg" role="tablist" aria-label="Как добавить">${[['paste', 'Текст или ссылка'], ['manual', 'Вручную']].map(([k, l]) =>
-    `<button role="tab" aria-selected="${a.mode === k}" class="${a.mode === k ? 'on' : ''}" data-act="addmode" data-k="${k}" ${busy && mine ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg" role="group" aria-label="Как добавить">${[['paste', 'Текст или ссылка'], ['manual', 'Вручную']].map(([k, l]) =>
+    `<button aria-pressed="${a.mode === k}" class="${a.mode === k ? 'on' : ''}" data-act="addmode" data-k="${k}" ${busy && mine ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
   const results = a.res.map((r, i) => `
 <article class="card acard">
   <h3>${esc(r.title)}</h3>
@@ -1503,8 +1524,8 @@ function openRecipe(id) {
     <button class="btn primary" data-act="tomenu" data-id="${r.id}">${inMenu ? 'Убрать из меню' : 'Добавить в меню'}</button>
     <button class="btn" data-act="edopen" data-id="${r.id}">Изменить с AI</button>
     <button class="btn" data-act="close">Закрыть</button>
-    <button class="btn danger" data-act="del" data-id="${r.id}">Удалить</button>
-  </div></div>`;
+  </div>
+  <div class="row dlg-foot"><button class="btn danger" data-act="del" data-id="${r.id}">Удалить рецепт</button></div></div>`;
   if (!d.open) d.showModal();
 }
 
@@ -1688,11 +1709,18 @@ const ACTS = {
   edcancel(id) { aiEd = null; openRecipe(id); },
   close() { $('#dlg').close(); },
   del(id) {
-    const r = S.recipes.find(x => x.id === id);
-    if (!r || !confirm(`Удалить рецепт «${r.title}»?`)) return;
-    S.recipes = S.recipes.filter(x => x.id !== id);
+    const at = S.recipes.findIndex(x => x.id === id);
+    if (at < 0) return;
+    const r = S.recipes[at], serv = S.menu[id];
+    S.recipes.splice(at, 1);
     delete S.menu[id];
-    save(); $('#dlg').close(); render(); toast('Рецепт удалён');
+    save(); $('#dlg').close(); render();
+    toast(`Рецепт «${r.title}» удалён`, () => {
+      if (S.recipes.some(x => x.id === id)) return;
+      S.recipes.splice(Math.min(at, S.recipes.length), 0, r);
+      if (serv) S.menu[id] = serv;
+      save(); render();
+    });
   },
   tomenu(id) {
     const r = S.recipes.find(x => x.id === id);
@@ -1716,10 +1744,16 @@ const ACTS = {
     save(); render();
   },
   suggest() { suggest(); save(); render(); toast('Меню предложено. Можно поменять галочками'); },
-  clearmenu() { S.menu = {}; save(); render(); },
+  clearmenu() {
+    const old = S.menu;
+    S.menu = {}; save(); render();
+    toast('Меню сброшено', () => { S.menu = old; save(); render(); });
+  },
   build() {
-    if (S.list && S.list.items.some(i => i.done) && !confirm('Заменить текущий список покупок новым?')) return;
+    // старый список с отметками не теряется: «Вернуть» в уведомлении
+    const old = S.list && S.list.items.some(i => i.done) ? JSON.stringify(S.list) : '';
     buildList(); save(); go('list');
+    if (old) toast('Список покупок составлен заново', () => { S.list = JSON.parse(old); save(); render(); });
   },
   tick(id) {
     const i = S.list && S.list.items.find(x => x.id === id);
@@ -1748,7 +1782,11 @@ const ACTS = {
     save(); render();
   },
   stcheck(id) { if (S.picks[id]) delete S.picks[id]; else S.picks[id] = true; save(); render(); },
-  streset() { S.picks = {}; save(); render(); },
+  streset() {
+    const old = S.picks;
+    S.picks = {}; save(); render();
+    toast('Выбор сброшен', () => { S.picks = old; save(); render(); });
+  },
   stadd() {
     const n = addStaples();
     save(); go('list'); toast(`Добавлено в список: ${n}`);
@@ -1767,11 +1805,18 @@ const ACTS = {
     save(); $('#dlg').close(); render(); toast(it ? 'Сохранено' : 'Добавлено');
   },
   stdel(id) {
-    const it = S.staples.items.find(x => x.id === id);
-    if (!it || !confirm(`Удалить «${it.name}» из «Продуктов»?`)) return;
-    S.staples.items = S.staples.items.filter(x => x.id !== id);
+    const at = S.staples.items.findIndex(x => x.id === id);
+    if (at < 0) return;
+    const it = S.staples.items[at], pick = S.picks[id];
+    S.staples.items.splice(at, 1);
     delete S.picks[id];
-    save(); $('#dlg').close(); render(); toast('Удалено');
+    save(); $('#dlg').close(); render();
+    toast(`Удалено: ${cap(it.name)}`, () => {
+      if (S.staples.items.some(x => x.id === id)) return;
+      S.staples.items.splice(Math.min(at, S.staples.items.length), 0, it);
+      if (pick) S.picks[id] = pick;
+      save(); render();
+    });
   },
   catadd() {
     const name = $('#ncn').value.trim();
@@ -1782,12 +1827,21 @@ const ACTS = {
     save(); render(); toast('Категория добавлена');
   },
   catdel(id) {
-    const c = stCat(id), n = S.staples.items.filter(i => i.cat === id).length;
-    if (!confirm(n ? `Удалить категорию «${c.name}» и ${n} поз. в ней?` : `Удалить категорию «${c.name}»?`)) return;
-    for (const i of S.staples.items) if (i.cat === id) delete S.picks[i.id];
+    const at = S.staples.cats.findIndex(x => x.id === id);
+    if (at < 0) return;
+    const c = S.staples.cats[at], items = S.staples.items.map((i, k) => [k, i]).filter(([, i]) => i.cat === id);
+    const picks = Object.fromEntries(items.filter(([, i]) => S.picks[i.id]).map(([, i]) => [i.id, S.picks[i.id]]));
+    for (const [, i] of items) delete S.picks[i.id];
     S.staples.items = S.staples.items.filter(i => i.cat !== id);
-    S.staples.cats = S.staples.cats.filter(x => x.id !== id);
+    S.staples.cats.splice(at, 1);
     save(); render();
+    toast(items.length ? `Категория «${c.name}» удалена вместе с ${items.length} поз.` : `Категория «${c.name}» удалена`, () => {
+      if (S.staples.cats.some(x => x.id === id)) return;
+      S.staples.cats.splice(Math.min(at, S.staples.cats.length), 0, c);
+      for (const [k, i] of items) S.staples.items.splice(Math.min(k, S.staples.items.length), 0, i);
+      Object.assign(S.picks, picks);
+      save(); render();
+    });
   },
   sethave(id, el) {
     const i = S.list.items.find(x => x.id === id);
@@ -1971,7 +2025,14 @@ document.addEventListener('change', e => {
   const r = S.recipes.find(x => x.id === e.target.dataset.id);
   if (r && DISHES.includes(e.target.value)) { r.dish = e.target.value; save(); openRecipe(r.id); render(); }
 });
-$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') e.target.close(); });
+// Касание мимо окна закрывает его — кроме окна, где уже что-то ввели (закрыть — «Отмена» или «Назад»)
+$('#dlg').addEventListener('input', () => { $('#dlg').dataset.dirty = '1'; });
+$('#dlg').addEventListener('close', () => { delete $('#dlg').dataset.dirty; });
+$('#dlg').addEventListener('click', e => {
+  if (e.target.id !== 'dlg') return;
+  if (e.target.dataset.dirty && e.target.querySelector('input:not([type=checkbox]),textarea')) return toast('Чтобы закрыть без сохранения, нажмите «Отмена»');
+  e.target.close();
+});
 
 migrate();
 render();
@@ -1990,6 +2051,10 @@ offerBackup().catch(() => {});
     if (S.settings.key) parseInput(addSt.text, 'add');
   }
 }
+
+// стартовая запись истории; открыли не на «Поиске» — «Назад» сначала ведёт на него
+history.replaceState(null, '');
+if (S.view !== HOME) navPush(S.view);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;

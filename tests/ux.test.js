@@ -1,0 +1,106 @@
+// Стандартное поведение интерфейса: «Назад», прокрутка вкладок, удаление с «Вернуть», окна-формы, уведомления.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { open, close, ing, recipe, state, go } = require('./helpers');
+after(close);
+
+const MANY = Array.from({ length: 30 }, (_, k) => recipe('r' + k, 'Блюдо ' + k, 'Супы', 4, [ing('вода', 1, 'л', 'Напитки')]));
+const back = p => p.evaluate(() => new Promise(r => { addEventListener('popstate', () => setTimeout(r, 50), { once: true }); history.back(); }));
+
+test('«Назад»: с любой вкладки — на «Поиск», окно — закрывается, вкладки помнят прокрутку', async () => {
+  const p = await open({ data: { recipes: MANY, view: 'search', settings: { key: 'x' } } });
+  const h0 = await p.evaluate(() => history.length);
+  await go(p, 'recipes'); await go(p, 'menu'); await go(p, 'list');
+  assert.equal(await p.evaluate(() => history.length), h0 + 1, 'в истории одна запись поверх стартовой');
+  await back(p);
+  assert.equal((await state(p)).view, 'search');
+  // открыли окно на вкладке — «Назад» закрывает окно и оставляет вкладку
+  await go(p, 'recipes');
+  await p.click('.item:has-text("Блюдо 3")');
+  await back(p);
+  assert.equal(await p.$eval('#dlg', d => d.open), false);
+  assert.equal((await state(p)).view, 'recipes');
+  // прокрутка вкладки сохраняется
+  await p.evaluate(() => window.scrollTo(0, 900));
+  await go(p, 'menu');
+  assert.equal(await p.evaluate(() => scrollY), 0);
+  await go(p, 'recipes');
+  assert.ok(Math.abs(await p.evaluate(() => scrollY) - 900) < 5, 'вернулись туда же');
+  // «Поиск» вкладкой — история снова короткая, следующий «Назад» — выход
+  await go(p, 'search');
+  await p.waitForFunction(() => !history.state);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('удаление — сразу и с «Вернуть»: рецепт, позиция, категория, сброс меню и выбора, новый список', async () => {
+  const B = recipe('b', 'Блины', 'Завтраки', 4, [ing('молоко', 500, 'мл', 'Молочное и яйца')]);
+  const p = await open({ data: { recipes: [B, MANY[0]], menu: { b: 3 }, view: 'recipes', settings: { key: 'x' } } });
+  const undo = async () => { await p.waitForSelector('#toast.show.act'); await p.click('#toast button'); };
+  let dialogs = 0; p.on('dialog', d => { dialogs++; d.dismiss(); });
+
+  await p.click('.item:has-text("Блины")'); await p.click('#dlg [data-act=del]');
+  assert.deepEqual((await state(p)).recipes.map(r => r.id), ['r0']);
+  await undo();
+  let s = await state(p);
+  assert.deepEqual([s.recipes.map(r => r.id), s.menu], [['b', 'r0'], { b: 3 }], 'рецепт и порции в меню вернулись на место');
+
+  await go(p, 'menu'); await p.click('[data-act=clearmenu]');
+  assert.deepEqual((await state(p)).menu, {});
+  await undo();
+  assert.deepEqual((await state(p)).menu, { b: 3 });
+
+  // составили список, отметили купленное, составили заново — старый можно вернуть
+  await p.click('[data-act=build]'); await p.click('.buy:has-text("молоко")');
+  await go(p, 'menu'); await p.click('[data-act=build]');
+  assert.equal((await state(p)).list.items[0].done, false);
+  await undo();
+  assert.equal((await state(p)).list.items[0].done, true);
+
+  await go(p, 'staples'); await p.click('[data-act=sttoggle][data-id=dairy]');
+  await p.locator('#stl .strow', { hasText: 'Кефир' }).locator('[data-d="1"]').click();
+  await p.click('[data-act=streset]');
+  assert.deepEqual((await state(p)).picks, {});
+  await undo();
+  assert.equal(Object.keys((await state(p)).picks).length, 1);
+
+  const kefir = (await state(p)).staples.items.find(i => i.name === 'Кефир');
+  await p.click('#stl .strow:has-text("Кефир") .stname'); await p.click('#dlg [data-act=stdel]');
+  assert.ok(!(await state(p)).staples.items.some(i => i.id === kefir.id));
+  await undo();
+  s = await state(p);
+  assert.ok(s.staples.items.some(i => i.id === kefir.id), 'позиция вернулась');
+  assert.ok(s.picks[kefir.id], 'выбор позиции вернулся');
+
+  const before = JSON.stringify((await state(p)).staples);
+  await go(p, 'settings'); await p.click('[data-act=catdel][data-id=dairy]');
+  assert.ok(!(await state(p)).staples.cats.some(c => c.id === 'dairy'));
+  await undo();
+  assert.equal(JSON.stringify((await state(p)).staples), before, 'категория и её позиции — на прежних местах');
+  assert.equal(dialogs, 0, 'системных окон подтверждения нет');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('окно с начатым вводом не закрывается касанием мимо; уведомление — над закреплённой кнопкой', async () => {
+  const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
+  await p.click('[data-act=stnew]');
+  await p.mouse.click(195, 30);
+  assert.equal(await p.$eval('#dlg', d => d.open), false, 'пустое окно закрывается');
+  await p.click('[data-act=stnew]');
+  await p.fill('#sn', 'Сырки');
+  await p.mouse.click(195, 30);
+  assert.equal(await p.$eval('#dlg', d => d.open), true, 'введённое не потерялось');
+  assert.equal(await p.inputValue('#sn'), 'Сырки');
+  await p.click('#dlg [data-act=close]');
+  // уведомление не закрывает «В список покупок»
+  await p.click('[data-act=sttoggle][data-id=dairy]');
+  await p.locator('#stl .strow [data-d="1"]').first().click();
+  await p.click('[data-act=streset]');
+  await p.locator('#stl .strow [data-d="1"]').first().click();
+  await p.evaluate(() => window.CubApp.toast('Проверка'));
+  const [t, b] = await p.evaluate(() => [document.querySelector('#toast').getBoundingClientRect().bottom, document.querySelector('#main .sticky').getBoundingClientRect().top]);
+  assert.ok(t <= b, `уведомление (${t}) выше кнопки (${b})`);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});

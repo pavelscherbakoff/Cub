@@ -375,7 +375,7 @@ test('клавиатура не закрывает окно: шторка вст
 test('рецепт вручную, без Gemini: продукты по строке, ложки и «по вкусу», категория по названию', async () => {
   const p = await open({ data: { recipes: [], view: 'recipes', settings: { key: '' } } });
   await p.click('[data-act=addrec]');
-  assert.equal(await p.getAttribute('#dlg [data-act=addmode][data-k=manual]', 'aria-selected'), 'true', 'без ключа сразу «Вручную»');
+  assert.equal(await p.getAttribute('#dlg [data-act=addmode][data-k=manual]', 'aria-pressed'), 'true', 'без ключа сразу «Вручную»');
   await p.click('[data-act=addmanual]');
   assert.equal(await p.$eval('#dlg', d => d.open), true, 'без названия не сохраняется');
   await p.fill('#mt', 'Бабушкины сырники');
