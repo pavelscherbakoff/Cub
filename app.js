@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 34;
+const VERSION = 35;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -936,7 +936,7 @@ function staplesList() {
     .map(c => {
       const items = S.staples.items.filter(i => i.cat === c.id && (!ql || i.name.toLowerCase().includes(ql)) && (!stF.includes('picked') || S.picks[i.id]));
       if (!items.length) return '';
-      return `<div class="gh"><h2 class="cat">${esc(c.name)}</h2><span>${esc(c.hint || (c.count ? 'по количеству' : 'галочкой'))}</span></div>
+      return `<div class="gh"><h2 class="cat">${esc(c.name)}</h2>${c.hint ? `<span>${esc(c.hint)}</span>` : ''}</div>
 <div class="group">${items.map(i => stRow(i, c)).join('')}</div>`;
     }).join('');
   return html || `<div class="empty"><b>Ничего не нашлось</b>${ql ? `<button class="btn" data-act="stnew" data-name="${esc(stQ.trim())}">Добавить «${esc(stQ.trim())}»</button>` : ''}</div>`;

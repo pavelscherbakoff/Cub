@@ -27,6 +27,7 @@ test('выбор, поиск и фильтры', async () => {
   await p.click('[data-act=stchip][data-k=""]');
   await p.click('[data-act=stseg][data-k=home]');
   assert.deepEqual(await p.$$eval('.gh h2', x => x.map(e => e.textContent)), ['Бытовая химия', 'Мелочи для дома', 'Гигиена', 'Для животных']);
+  assert.deepEqual(await p.$$eval('.gh span', x => x.map(e => e.textContent)), [], 'без подписей «по количеству» / «галочкой»');
   await p.click('[data-act=stseg][data-k=all]');
 
   // выбранная категория встаёт в начало ряда, последняя выбранная — первой
