@@ -71,7 +71,7 @@ async function shot(name, fn, scheme = 'light') {
     h1{font-size:76px;margin:0 0 14px;font-weight:700;letter-spacing:-1px}
     p{font-size:34px;line-height:1.3;margin:0;opacity:.92}</style>
     <div class="i">${svg.replace('<svg ', '<svg width="300" height="300" ')}</div>
-    <div><h1>Корзинка</h1><p>Рецепты из интернета,<br>меню и список покупок<br>в одном месте</p></div>`);
+    <div><h1>Корзинка рецептов</h1><p>Рецепты из интернета,<br>меню и список покупок<br>в одном месте</p></div>`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(OUT, 'feature-1024x500.png') });
 

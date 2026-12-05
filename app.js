@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 44;
+const VERSION = 45;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -806,11 +806,11 @@ const exportName = () => `korzinka-${new Date().toISOString().slice(0, 10)}.json
 // Возвращает данные текущего формата (через те же шаги MIGRATIONS) или бросает понятную ошибку.
 function importData(text) {
   let j;
-  try { j = JSON.parse(text); } catch (e) { throw new Error('Это не файл «Корзинки»: не удалось прочитать.'); }
+  try { j = JSON.parse(text); } catch (e) { throw new Error('Это не файл «Корзинки рецептов»: не удалось прочитать.'); }
   const d = j && j.app === EXPORT_APP ? j.data : j;
-  if (!d || typeof d !== 'object' || !Array.isArray(d.recipes)) throw new Error('Это не файл «Корзинки»: в нём нет рецептов.');
+  if (!d || typeof d !== 'object' || !Array.isArray(d.recipes)) throw new Error('Это не файл «Корзинки рецептов»: в нём нет рецептов.');
   const from = Number(d.dataVersion) || 1;
-  if (from > DATA_VERSION) throw new Error('Файл сохранён более новой версией «Корзинки». Обновите приложение и попробуйте снова.');
+  if (from > DATA_VERSION) throw new Error('Файл сохранён более новой версией «Корзинки рецептов». Обновите приложение и попробуйте снова.');
   const b = blank();
   const n = { ...b, ...JSON.parse(JSON.stringify(d)), settings: { ...b.settings, ...(d.settings || {}) } };
   for (let v = from + 1; v <= DATA_VERSION; v++) if (MIGRATIONS[v]) MIGRATIONS[v](n);
@@ -1403,7 +1403,7 @@ ${(S.pantry || []).length ? `<p class="hint">Эти продукты не поп
 function render() {
   const v = S.view in VIEWS ? S.view : 'search';
   $('#title').textContent = TITLES[v];
-  document.title = 'Корзинка — ' + TITLES[v];
+  document.title = 'Корзинка рецептов — ' + TITLES[v];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v));
   $('#main').innerHTML = VIEWS[v]();
   fillBackups();
@@ -1477,7 +1477,7 @@ function openAdd() {
   const info = a.info && a.res.length ? `<p class="hint">${({ url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' })[a.info.from] || 'Разобрано'} · ${esc(a.info.model || '')}</p>` : '';
   const paste = `
   ${noKey ? `<div class="note">Чтобы разобрать текст или ссылку, нужен бесплатный ключ Gemini. <a href="#" data-act="addkey">Открыть настройки</a>. Без ключа рецепт можно ввести вручную.</div>` : ''}
-  <p class="hint">Ссылка на страницу с рецептом или текст рецепта с сайта или из сообщения. На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка».</p>
+  <p class="hint">Ссылка на страницу с рецептом или текст рецепта с сайта или из сообщения. На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка рецептов».</p>
   <textarea id="at" placeholder="https://… или текст рецепта со списком ингредиентов">${esc(a.text)}</textarea>
   ${busy && !mine ? '<p class="hint">Сейчас идёт поиск на вкладке «Поиск» — дождитесь его или отмените там.</p>' : ''}
   <div class="row"><button class="btn primary" data-act="addparse" ${busy || noKey ? 'disabled' : ''}>Разобрать</button><button class="btn" data-act="close">Закрыть</button></div>
@@ -1926,7 +1926,7 @@ const ACTS = {
     const file = new File([blob], exportName(), { type: 'application/json' });
     // на телефоне удобнее «Поделиться» (в мессенджер, на диск); где нельзя — обычное скачивание
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Данные «Корзинки»' }); return; }
+      try { await navigator.share({ files: [file], title: 'Данные «Корзинки рецептов»' }); return; }
       catch (e) { if (e.name === 'AbortError') return; }
     }
     const a = document.createElement('a');

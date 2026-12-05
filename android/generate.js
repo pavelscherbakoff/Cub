@@ -1,4 +1,4 @@
-// Создаёт Android-проект (TWA — Trusted Web Activity) для «Корзинки» с помощью @bubblewrap/core.
+// Создаёт Android-проект (TWA — Trusted Web Activity) для «Корзинки рецептов» с помощью @bubblewrap/core.
 // Приложение — это Chrome без адресной строки, который открывает сайт SITE; код сайта в APK не попадает.
 //
 //   npm i --no-save @bubblewrap/core@1.28.1
@@ -44,15 +44,15 @@ function serve() {
       host: site.host,
       startUrl: site.pathname,
       fullScopeUrl: SITE,
-      name: 'Корзинка: рецепты и покупки',
-      launcherName: 'Корзинка',
+      name: 'Корзинка рецептов и покупок',
+      launcherName: 'Корзинка рецептов',
       themeColor: web.theme_color, themeColorDark: '#172a3e',
       navigationColor: '#fffdf8', navigationColorDark: '#11151a',
       navigationDividerColor: '#e6e1d6', navigationDividerColorDark: '#1a2028',
       backgroundColor: web.background_color,
       appVersionCode: Number(versionCode),
       appVersion: versionName || `1.${appVersion}.${versionCode}`,
-      // «Поделиться» → «Корзинка»: адрес действия — на сайте, а не на локальном сервере
+      // «Поделиться» → «Корзинка рецептов»: адрес действия — на сайте, а не на локальном сервере
       shareTarget: TwaManifest.verifyShareTarget(new URL('manifest.webmanifest', SITE), web.share_target),
       webManifestUrl: new URL('manifest.webmanifest', local).toString(),
       signingKey: { path: 'android.keystore', alias: 'korzinka' },

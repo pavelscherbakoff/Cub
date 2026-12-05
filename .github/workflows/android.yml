@@ -91,7 +91,7 @@ jobs:
               target: { namespace: 'android_app', package_name: t.packageId, sha256_cert_fingerprints: [process.argv[1]] } }];
             require('fs').writeFileSync('dist/assetlinks.json', JSON.stringify(a, null, 2) + '\n');" "$SHA"
           {
-            echo "## Корзинка $V"
+            echo "## Корзинка рецептов $V"
             if [ "$KEY_KIND" = test ]; then
               echo "⚠️ **Тестовая подпись** (одноразовый ключ): APK можно поставить и проверить, но в Google Play эту сборку не загружать."
               echo "Для постоянного ключа добавьте секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD (см. store/README.md)."
