@@ -23,7 +23,7 @@ const DISH_GUESS = [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || ['Другое'])[0];
 const LS_KEY = 'cub.v1';
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 40;
+const VERSION = 41;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1215,12 +1215,12 @@ ${!S.results.length && !busy && !err ? `<div class="empty"><b>Что будем 
     const add = '<button class="btn wide" data-act="addrec">+ Добавить рецепт</button>';
     if (!S.recipes.length) return `<div class="empty"><b>Пока нет рецептов</b>Найдите блюда на вкладке «Поиск» и нажмите «Сохранить» — или добавьте свой рецепт: ссылкой, текстом из сообщения или вручную.</div>
 <div class="row" style="flex-direction:column;gap:10px"><button class="btn primary wide" data-go="search">Искать рецепты</button>${add}</div>`;
-    return `<p class="hint">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>` +
+    return add + `<p class="hint" style="margin-top:12px">${S.recipes.length} ${plural(S.recipes.length, 'рецепт', 'рецепта', 'рецептов')} в памяти телефона</p>` +
       byDish().map(([cat, list]) => `<h2 class="cat">${esc(cat)} · ${list.length}</h2><div class="group">` + list.map(r => `
 <div class="item" data-act="open" data-id="${r.id}" role="button" tabindex="0">
   <div class="t"><b>${esc(r.title)}</b><small>${portions(r.servings)} · ${r.ingredients.length} ${plural(r.ingredients.length, 'продукт', 'продукта', 'продуктов')}${S.menu[r.id] ? ' · в меню' : ''}</small></div>
   ${CHEVRON}
-</div>`).join('') + '</div>').join('') + add.replace('class="btn wide"', 'class="btn wide" style="margin-top:14px"');
+</div>`).join('') + '</div>').join('');
   },
 
   menu() {
