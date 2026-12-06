@@ -80,6 +80,29 @@ test('дневной лимит на всех моделях — когда об
   assert.doesNotMatch(r.err, /подождите минуту/i);
 });
 
+test('модели без бесплатного лимита («limit: 0») не тратят попытки и запоминаются', async () => {
+  const models = ['gemini-3.5-flash-preview', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3-flash', 'gemini-2.5-flash-preview', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+  const zero = m => [429, { error: { code: 429, message: `Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: ${m}` } }];
+  const p = await open({ data: { recipes: [], settings: { key: 'AIzaX' } }, models,
+    gemini: ({ model, kind }) => model !== 'gemini-2.0-flash' ? zero(model) : ok(kind === 'json' ? R1 : 'борщ…') });
+  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  assert.equal(await p.$('.err'), null, await p.textContent('#main'));
+  assert.equal((await p.$$('[data-act=save]')).length, 1);
+  const s = await state(p);
+  assert.ok(s.noFree['gemini-3.5-flash'] > 0 && !s.noFree['gemini-2.0-flash']);
+  // следующий поиск сразу идёт к модели с лимитом
+  p.calls.length = 0;
+  await p.fill('#q', 'щи'); await p.click('#sf button'); await idle(p);
+  assert.deepEqual(p.calls.filter(c => c !== 'list'), ['gemini-2.0-flash/google_search→200', 'gemini-2.0-flash/json→200']);
+  await p.close();
+});
+
+test('бесплатного лимита нет ни на одной модели — так и сказано, с ответами Google по моделям', async () => {
+  const r = await search(undefined, ({ model }) => [429, { error: { code: 429, message: `Quota exceeded, limit: 0, model: ${model}` } }]);
+  assert.match(r.err, /нет бесплатного лимита ни на одну из доступных моделей/);
+  assert.match(r.err, /gemini-3-flash: 429 Quota exceeded, limit: 0/);
+});
+
 test('лимит в минуту — сколько подождать', async () => {
   const r = await search(undefined, ({ model }) => model === 'gemini-3-flash'
     ? quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '50s')

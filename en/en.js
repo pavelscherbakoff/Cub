@@ -486,6 +486,7 @@
       return 'Gemini is not available in your country or region.';
     if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
       return 'The Gemini key does not work. Check it in Settings.';
+    if (status === 429 && q.zero) return 'Your key has no free quota for any of the available Gemini models (Google replies “limit: 0”). Check the key at aistudio.google.com: it may belong to a project where the free tier is not available.';
     if (status === 429 && q.perDay) return `The free daily Gemini limit is used up on all models. It resets at ${reset} (midnight Pacific time).`;
     if (status === 429 && q.perMin) return `Gemini's requests-per-minute limit was hit. Wait ${q.retry ? q.retry + ' s' : 'a minute'} and try again.`;
     if (status === 429) return 'The free Gemini limit is used up on all models. If it is the per-minute limit, wait a minute. The daily limit resets at midnight Pacific time.';

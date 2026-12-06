@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 47;
+const VERSION = 48;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -352,8 +352,12 @@ async function modelChain(kind) {
   const good = S.okModel && S.okModel[kind];
   const chain = [...new Set([S.settings.model, good, ...(known ? ranked : FALLBACK_MODELS)].filter(Boolean))];
   // сохранённая удачная модель могла исчезнуть — тогда пропускаем её
-  return chain.filter(m => m === S.settings.model || !known || all.includes(m)).slice(0, 6);
+  const live = chain.filter(m => m === S.settings.model || !known || all.includes(m));
+  // модели, на которые у бесплатного ключа нет лимита (Google: «limit: 0»), — в конец, пока не пройдёт NO_FREE_MS
+  const nf = S.noFree || {}, none = m => m !== S.settings.model && Date.now() - (nf[m] || 0) < NO_FREE_MS;
+  return [...live.filter(m => !none(m)), ...live.filter(none)];
 }
+const NO_FREE_MS = 3 * 864e5;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 let lastModel = '';
@@ -367,7 +371,9 @@ function quotaOf(e) {
   const rd = det.map(d => d.retryDelay).find(Boolean), m = msg.match(/retry in ([\d.]+)\s*s/i);
   const perMin = /PerMinute/i.test(ids) || /per minute/i.test(msg);
   const perDay = !perMin && (/PerDay/i.test(ids) || /per day/i.test(msg));
-  return { perDay, perMin, retry: Math.ceil(parseFloat(rd || (m && m[1]) || 0) || 0) };
+  // «limit: 0» — бесплатного лимита на эту модель нет вовсе (а не «кончился»)
+  const zero = /\blimit:\s*0\b/.test(msg) || det.some(d => (d.violations || []).some(v => String(v.quotaValue) === '0'));
+  return { perDay, perMin, zero, retry: Math.ceil(parseFloat(rd || (m && m[1]) || 0) || 0) };
 }
 // Когда обновится дневной лимит: полночь по тихоокеанскому времени — в часах телефона
 function quotaReset() {
@@ -384,6 +390,7 @@ function explain(status, msg, q = {}) {
     return 'Gemini недоступен в вашей стране. Включите VPN и попробуйте снова.';
   if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
     return 'Ключ Gemini не подходит. Проверьте его в настройках.';
+  if (status === 429 && q.zero) return 'У вашего ключа нет бесплатного лимита ни на одну из доступных моделей Gemini (Google отвечает «limit: 0»). Проверьте ключ на aistudio.google.com: возможно, он создан в проекте, где бесплатный уровень недоступен.';
   if (status === 429 && q.perDay) return `Дневной бесплатный лимит Gemini исчерпан на всех моделях. Он обновится в ${quotaReset()} (в полночь по тихоокеанскому времени).`;
   if (status === 429 && q.perMin) return `Сработал лимит Gemini на число запросов в минуту. Подождите ${q.retry ? `${q.retry} с` : 'минуту'} и попробуйте снова.`;
   if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
@@ -439,10 +446,13 @@ async function callModel(model, body, kind = 'json') {
 }
 async function gemini(body, kind = 'json', limit = kind) {
   needKey();
-  let last;
+  let last, tries = 0;
   const limits = []; // лимиты моделей, на которых он кончился
+  const log = [];    // что ответила каждая модель — в «Подробности от Google»
   const chain = await modelChain(kind);
   for (const m of chain) {
+    // до 6 моделей с настоящим ответом; модели без бесплатного лимита не в счёт (но не больше 12 всего)
+    if (tries >= 6 || log.length >= 12) break;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const t = await callModel(m, body, limit);
@@ -452,19 +462,30 @@ async function gemini(body, kind = 'json', limit = kind) {
       }
       catch (e) {
         if (!(e instanceof GemErr) || e.fatal || e.status === 'timeout') throw e; // долго ждали — другие модели не пробуем
-        if (!last || last.status === -1 || e.status === 429) last = e;
+        if (e.status === 503 || e.status === 500 ? attempt === 1 : true) log.push(`${m}: ${e.status} ${e.raw.split('\n')[0].slice(0, 300)}`);
+        if (e.status === 429 && e.q.zero) { // у бесплатного ключа этой модели нет — запоминаем и берём следующую, попытка не в счёт
+          S.noFree = { ...(S.noFree || {}), [m]: Date.now() };
+          if (!last) last = e;
+          break;
+        }
+        if (!((e.status === 503 || e.status === 500) && attempt === 0)) tries++;
+        if (!last || last.status === -1 || e.status === 429 || last.q.zero) last = e;
         if (e.status === 429) limits.push(e.q);
         if ((e.status === 503 || e.status === 500) && attempt === 0) { await sleep(2500); continue; }
         break; // лимит, нет модели, модель не умеет поиск — следующая модель
       }
     }
   }
+  if (log.length) save(); // запомненные модели без бесплатного лимита
+  const raw = log.join('\n');
   // лимит кончился на всех моделях: «дневной» — только если на всех дневной, иначе — сколько ждать (меньшее)
+  if (last && last.status === 429 && !limits.length) throw new GemErr(429, raw, { zero: true });
   if (last && last.status === 429 && limits.length > 1) {
     const day = limits.every(q => q.perDay), min = limits.filter(q => q.perMin);
     const retry = Math.min(...min.map(q => q.retry || 60));
-    throw new GemErr(429, last.raw, day ? { perDay: true } : min.length ? { perMin: true, retry: retry === 60 && !min.some(q => q.retry) ? 0 : retry } : {});
+    throw new GemErr(429, raw, day ? { perDay: true } : min.length ? { perMin: true, retry: retry === 60 && !min.some(q => q.retry) ? 0 : retry } : {});
   }
+  if (last && log.length > 1) last.raw = raw;
   throw last;
 }
 const user = text => ({ contents: [{ role: 'user', parts: [{ text }] }] });
