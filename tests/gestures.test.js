@@ -89,7 +89,7 @@ test('долгое нажатие и правая кнопка открываю�
   assert.equal(await p.$('#dlg[open]'), null, 'меню закрылось');
 
   await longPress(p, '.buy:has-text("хлеб")');
-  assert.deepEqual(await sheet(p), ['Куплено', 'Удалить из списка']);
+  assert.deepEqual(await sheet(p), ['Куплено', 'Удалить из корзины']);
   await p.click('#dlg .menu-sheet button:has-text("Удалить")');
   assert.ok(!items(await state(p))['хлеб']);
 

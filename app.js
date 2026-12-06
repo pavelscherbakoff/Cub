@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 56;
+const VERSION = 57;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1286,7 +1286,7 @@ function addManual(text) {
   }
   else {
     S.list.items.push({ id: uid(), name: p.name, qty: p.qty, unit: p.unit, cat: guessCat(p.name), from: [], manual: true, done: false });
-    toast(T('Добавлено в список'));
+    toast(T('Добавлено в корзину'));
   }
   save(); render();
   const inp = $('#an'); if (inp) inp.focus();
@@ -1304,7 +1304,7 @@ function openHave(id) {
   ${counted ? `<p class="meta"><span>${i.from.length ? T('Нужно по рецептам') : T('Нужно')}: ${i.approx ? '≈ ' : ''}${esc(fmtQty(i.qty, i.unit))}</span></p>
   <label class="f" for="hv">${T('Сколько есть дома, {0}', esc(du))}</label>
   <input id="hv" type="text" inputmode="decimal" autocomplete="off" value="${i.have ? esc(nf(i.have / k, 3)) : ''}" placeholder="0">
-  <p class="hint">${T('Это количество вычтется из списка.')}</p>` : ''}
+  <p class="hint">${T('Это количество вычтется из корзины.')}</p>` : ''}
   <div class="row">
     ${counted ? `<button class="btn primary" data-act="sethave" data-id="${i.id}" data-k="${k}">${T('Сохранить')}</button>` : ''}
     <button class="btn${counted ? '' : ' primary'}" data-act="haveall" data-id="${i.id}">${i.haveAll ? T('Нужно купить') : T('Есть дома — не покупать')}</button>
@@ -1313,7 +1313,7 @@ function openHave(id) {
     <span class="chk"></span><div class="t"><b>${T('Всегда есть дома')}</b><small>${T('Например соль, специи, масло. В следующих списках не нужно будет отмечать.')}</small></div>
   </div>
   <div class="row">
-    ${i.manual ? `<button class="btn danger" data-act="delitem" data-id="${i.id}">${T('Удалить из списка')}</button>` : ''}
+    ${i.manual ? `<button class="btn danger" data-act="delitem" data-id="${i.id}">${T('Удалить из корзины')}</button>` : ''}
     ${!i.manual && i.extra ? `<button class="btn danger" data-act="delextra" data-id="${i.id}">${T('Убрать добавленное ({0})', esc(fmtQty(i.extra, i.unit)))}</button>` : ''}
     <button class="btn" data-act="close">${T('Закрыть')}</button>
   </div></div>`;
@@ -1354,7 +1354,7 @@ const dishOf = r => DISHES.includes(r.dish) ? r.dish : OTHER;
 const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
-const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Докупить', list: 'Покупки', settings: 'Настройки' };
+const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Докупить', list: 'Корзина', settings: 'Настройки' };
 const APP_NAME = EN ? 'Menu to Cart' : 'Корзинка рецептов';
 let busy = '', err = '', errRaw = '';
 let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'add' — индикатор в окне «Новый рецепт»
@@ -1397,7 +1397,7 @@ const VIEWS = {
   <div class="clearable"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${T('Блюдо или ссылка')}" value="${esc(S.query)}" aria-label="${T('Что приготовить')}">${clearBtn('q')}</div>
   <button class="btn primary" ${busy ? 'disabled' : ''}>${T('Найти')}</button>
 </form>
-${!EN && !(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Докупить» работают без интернета.
+${!EN && !(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, корзина и «Докупить» работают без интернета.
   <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">${T('Для поиска нужен бесплатный ключ Gemini.')} <a href="#" data-go="settings">${T('Открыть настройки')}</a></div>` : ''}
 ${busyAt === 'add' ? '' : busyBox()}
@@ -1455,7 +1455,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
 </div>`;
 }).join('') + '</div>').join('')}
 <div class="sticky row">
-  <button class="btn primary" style="flex:1" data-act="build" ${sel ? '' : 'disabled'}>${T('В список покупок')}${sel ? ` · ${sel}` : ''}</button>
+  <button class="btn primary" style="flex:1" data-act="build" ${sel ? '' : 'disabled'}>${T('В корзину')}${sel ? ` · ${sel}` : ''}</button>
   ${sel ? `<button class="btn" data-act="clearmenu">${T('Сбросить')}</button>` : ''}
 </div>`;
   },
@@ -1463,7 +1463,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
   staples() {
     const picked = Object.keys(S.picks).length;
     // что это за вкладка: продукты здесь — не ингредиенты рецептов, а покупки сверх меню; подсказка — пока не нажали «Понятно»
-    return `${!(S.hints && S.hints.staples) ? `<div class="note st-about">${T('Здесь то, что покупают не для рецептов: молоко, хлеб, кофе, бытовая химия. Отметьте нужное и нажмите «В список покупок» — это попадёт в «Покупки» вместе с продуктами для блюд из «Меню».')}
+    return `${!(S.hints && S.hints.staples) ? `<div class="note st-about">${T('Здесь то, что покупают не для рецептов: молоко, хлеб, кофе, бытовая химия. Отметьте нужное и нажмите «В корзину» — это попадёт в «Корзину» вместе с продуктами для блюд из «Меню».')}
   <div class="row"><button class="btn sm" data-act="hintok" data-k="staples">${T('Понятно')}</button></div></div>` : ''}
 <input id="stq" type="search" autocomplete="off" enterkeyhint="search" placeholder="${T('Найти: молоко, кофе, губки…')}" aria-label="${T('Найти')}" value="${esc(stQ)}">
 <div class="seg st-show" role="group" aria-label="${T('Что показать')}">${[['all', T('Все')], ['picked', `${T('Выбрано')}${picked ? ` · ${picked}` : ''}`]].map(([k, l]) =>
@@ -1471,7 +1471,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
 <div id="stl">${staplesList()}</div>
 <button class="btn wide" data-act="stnew" style="margin-top:14px">${T('+ Своя позиция')}</button>
 <div class="sticky row">
-  <button class="btn primary" style="flex:1" data-act="stadd" ${picked ? '' : 'disabled'}>${picked ? `${T('В список покупок')} · ${picked}` : T('Отметьте, что купить')}</button>
+  <button class="btn primary" style="flex:1" data-act="stadd" ${picked ? '' : 'disabled'}>${picked ? `${T('В корзину')} · ${picked}` : T('Отметьте, что купить')}</button>
   ${picked ? `<button class="btn" data-act="streset">${T('Сбросить')}</button>` : ''}
 </div>`;
   },
@@ -1482,7 +1482,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
   <input id="an" type="text" enterkeyhint="done" placeholder="${T('Добавить: хлеб, молоко 1 л, яйца 10')}" aria-label="${T('Добавить продукт')}">
   <button class="btn primary">${T('Добавить')}</button>
 </form>`;
-    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>${T('Список пуст')}</b>${T('Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Докупить» или добавьте продукт вручную.')}</div><div class="row"><button class="btn primary" data-go="menu">${T('Выбрать блюда')}</button><button class="btn" data-go="staples">${T('Без рецептов')}</button></div>`;
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>${T('Корзина пуста')}</b>${T('Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Докупить» или добавьте продукт вручную.')}</div><div class="row"><button class="btn primary" data-go="menu">${T('Выбрать блюда')}</button><button class="btn" data-go="staples">${T('Без рецептов')}</button></div>`;
     const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));
     if (!(hasHome && hasFood)) listSeg = 'all';
     const inSeg = i => listSeg === 'all' || (listSeg === 'home') === isHomeItem(i);
@@ -1512,7 +1512,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
   <div class="t">${esc(cap(i.name))}${notes ? `<small>${notes}</small>` : ''}</div>
   <span class="q">${i.qty ? (i.approx ? '≈ ' : '') + esc(fmtQty(needOf(i), i.unit)) : ''}</span>
   ${i.manual
-    ? `<button class="home-btn" data-act="delitem" data-id="${i.id}" aria-label="${T('Удалить из списка: {0}', esc(cap(i.name)))}">${xIcon}</button>`
+    ? `<button class="home-btn" data-act="delitem" data-id="${i.id}" aria-label="${T('Удалить из корзины: {0}', esc(cap(i.name)))}">${xIcon}</button>`
     : `<button class="home-btn" data-act="have" data-id="${i.id}" aria-label="${T('Есть дома: {0}', esc(cap(i.name)))}">${homeIcon}</button>`}
 </div>`;
     }
@@ -1527,7 +1527,7 @@ ${seg}
 </div>
 ${html || `<div class="empty"><b>${T('Всё есть дома')}</b>${T('Покупать ничего не нужно.')}</div>`}
 ${home.length ? `<details class="card"><summary>${T('Есть дома, не покупать ({0})', home.length)}</summary>
-  ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? T('всегда есть дома') : T('отмечено для этого списка')}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
+  ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? T('всегда есть дома') : T('отмечено для этой корзины')}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
   <button class="btn" data-go="staples">${T('+ Докупить')}</button>
@@ -1572,8 +1572,8 @@ ${EN ? `<section class="setsec"><h2 class="sethead"><span class="seticon" aria-h
 </section>
 <section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🏠</span>${EN ? 'Cart' : 'Список покупок'}</h2>
 <label class="f">${T('Всегда есть дома')}</label>
-${(S.pantry || []).length ? `<p class="hint">${T('Эти продукты не попадают в список покупок. Нажмите, чтобы убрать.')}</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(cap(p.name))} ✕</button>`).join('')}</div>`
-  : `<p class="hint">${T('Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».')}</p>`}
+${(S.pantry || []).length ? `<p class="hint">${T('Эти продукты не попадают в корзину. Нажмите, чтобы убрать.')}</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(cap(p.name))} ✕</button>`).join('')}</div>`
+  : `<p class="hint">${T('Пока пусто. В «Корзине» нажмите на домик у продукта и отметьте «Всегда есть дома».')}</p>`}
 </section>
 <section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">💾</span>${T('Данные и копии')}</h2>
 <p class="hint">${T('Рецептов: {0}. Всё хранится в памяти этого телефона.', S.recipes.length)}</p>
@@ -1587,7 +1587,7 @@ ${(S.pantry || []).length ? `<p class="hint">${T('Эти продукты не �
   <button class="btn" data-act="importfile">${T('Загрузить из файла')}</button>
 </div>
 <label class="f">${T('Удаление')}</label>
-<p class="hint">${T('Удаляет рецепты, меню, список покупок и ключ с этого телефона. Перед удалением делается резервная копия.')}</p>
+<p class="hint">${T('Удаляет рецепты, меню, корзину и ключ с этого телефона. Перед удалением делается резервная копия.')}</p>
 <button class="btn danger" data-act="wipe">${T('Удалить все данные')}</button>
 </section>
 <p class="hint setver">${T('Версия приложения: {0}', VERSION)} · <a href="privacy.html" target="_blank" rel="noopener">${T('Политика конфиденциальности')}</a> · ${EN
@@ -2013,7 +2013,7 @@ const ACTS = {
     // старый список с отметками не теряется: «Вернуть» в уведомлении
     const old = S.list && S.list.items.some(i => i.done) ? JSON.stringify(S.list) : '';
     buildList(); save(); go('list');
-    if (old) toast(T('Список покупок составлен заново'), () => { S.list = JSON.parse(old); save(); render(); });
+    if (old) toast(T('Корзина составлена заново'), () => { S.list = JSON.parse(old); save(); render(); });
   },
   tick(id) {
     const i = S.list && S.list.items.find(x => x.id === id);
@@ -2049,7 +2049,7 @@ const ACTS = {
   },
   stadd() {
     const n = addStaples();
-    save(); go('list'); toast(T('Добавлено в список: {0}', n));
+    save(); go('list'); toast(T('Добавлено в корзину: {0}', n));
   },
   stnew(_, el) { openStaple(null, el && el.dataset.name || ''); },
   stedit(id) { openStaple(id); },
@@ -2118,7 +2118,7 @@ const ACTS = {
     i.haveAll = !i.haveAll;
     if (!i.haveAll) { i.have = 0; if (inPantry(i.name)) ACTS.pantry(id, null, true); }
     save(); $('#dlg').close(); render();
-    toast(i.haveAll ? T('Есть дома — убрано из покупок') : T('Вернули в список покупок'));
+    toast(i.haveAll ? T('Есть дома — убрано из покупок') : T('Вернули в корзину'));
   },
   pantry(id, _, quiet) {
     const i = S.list.items.find(x => x.id === id);
@@ -2203,7 +2203,7 @@ const ACTS = {
     if (!f) return;
     let n;
     try { n = importData(await f.text()); } catch (e) { return toast(e.message); }
-    const cnt = T('рецептов: {0}', n.recipes.length) + (n.list ? T(', список покупок') : '');
+    const cnt = T('рецептов: {0}', n.recipes.length) + (n.list ? T(', корзина') : '');
     if (!confirm(T('Заменить данные на этом телефоне данными из файла ({0})? Текущие данные сохранятся в резервной копии «Перед загрузкой из файла».', cnt))) return;
     await backupNow('import'); // текущие данные — в резервную копию, их можно вернуть в «Данные и копии»
     n.settings.key = S.settings.key || n.settings.key || ''; // ключ этого телефона остаётся
@@ -2213,7 +2213,7 @@ const ACTS = {
   },
   hintok(_, el) { S.hints = { ...(S.hints || {}), [el.dataset.k]: Date.now() }; save(); render(); },
   wipe() {
-    if (!confirm(T('Удалить все рецепты, меню, список покупок и ключ с этого телефона?'))) return;
+    if (!confirm(T('Удалить все рецепты, меню, корзину и ключ с этого телефона?'))) return;
     backupNow('wipe'); // данные берутся сразу, до удаления
     S = blank(); ensureState(); S.view = 'settings'; save(); render(); toast(T('Данные удалены. Вернуть можно в «Резервных копиях» ниже.'));
   },

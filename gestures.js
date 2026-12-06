@@ -183,7 +183,7 @@
         !i.manual && ['home', T('Есть дома…'), () => ACTS.have(i.id)],
         !i.manual && ['pin', T('Всегда есть дома'), () => ACTS.pantry(i.id)],
         !i.manual && i.extra && ['minus', T('Убрать добавленное ({0})', fmtQty(i.extra, i.unit)), () => withUndo(T('Добавленное убрано'), () => ACTS.delextra(i.id)), 'danger'],
-        i.manual && ['trash', T('Удалить из списка'), () => withUndo(T('Удалено: {0}', cap(i.name)), () => ACTS.delitem(i.id)), 'danger']] };
+        i.manual && ['trash', T('Удалить из корзины'), () => withUndo(T('Удалено: {0}', cap(i.name)), () => ACTS.delitem(i.id)), 'danger']] };
     }
     if (el.matches('.item')) {
       const r = st().recipes.find(x => x.id === id); if (!r) return null;

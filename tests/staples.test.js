@@ -60,7 +60,7 @@ test('в список покупок: еда складывается с рец�
   await plus(p, 'Молоко'); await plus(p, 'Яйца'); await plus(p, 'Сырок глазированный');
   await check(p, 'Средство для посуды');
   await p.click('[data-act=stadd]');
-  assert.equal(await p.textContent('#title'), 'Покупки');
+  assert.equal(await p.textContent('#title'), 'Корзина');
   let L = items(await state(p));
   assert.equal(L['молоко'].qty, 2500); assert.equal(L['молоко'].extra, 2000);
   assert.equal(L['яйцо'].qty, 13);
@@ -106,7 +106,7 @@ test('своя позиция и своя категория', async () => {
 
 test('вкладка «Докупить» объясняет, для чего она, пока не нажали «Понятно»', async () => {
   const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
-  assert.match(await p.textContent('.st-about'), /не для рецептов[\s\S]*попадёт в «Покупки»/);
+  assert.match(await p.textContent('.st-about'), /не для рецептов[\s\S]*попадёт в «Корзину»/);
   await p.click('.st-about [data-act=hintok]');
   assert.equal(await p.$('.st-about'), null);
   await go(p, 'menu'); await go(p, 'staples');
