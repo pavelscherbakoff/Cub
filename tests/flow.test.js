@@ -103,6 +103,29 @@ test('бесплатного лимита нет ни на одной модел
   assert.match(r.err, /gemini-3-flash: 429 Quota exceeded, limit: 0/);
 });
 
+test('лимит кончился на всех обычных flash — поиск идёт на lite; «больше не доступна» (404) не тратит попытку', async () => {
+  // как у пользователя: у обычных flash бесплатный лимит исчерпан, gemini-2.5-flash отвечает 404, у lite лимит есть
+  const models = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'];
+  const quota = [429, { error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }];
+  const gone = [404, { error: { code: 404, message: 'This model models/gemini-2.5-flash is no longer available to new users.' } }];
+  const p = await open({ data: { recipes: [], settings: { key: 'AIzaX' } }, models,
+    gemini: ({ model, kind }) => /lite/.test(model) ? ok(kind === 'json' ? R1 : 'борщ…') : model === 'gemini-2.5-flash' ? gone : quota });
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
+  assert.equal(await p.$('.err'), null, await p.textContent('#main'));
+  const calls = p.calls.filter(c => c !== 'list');
+  assert.deepEqual(calls.slice(0, 2), ['gemini-3.8-flash/google_search→429', 'gemini-3.5-flash-lite/google_search→200'], calls.join(', '));
+  assert.ok((await state(p)).noFree === undefined || !(await state(p)).noFree['gemini-3.5-flash-lite']);
+  await p.close();
+});
+
+test('в «Подробностях от Google» — полный ответ: какой лимит и у какой модели', async () => {
+  const r = await search(['gemini-3.8-flash', 'gemini-3.5-flash-lite'], ({ model }) => [429, { error: { code: 429,
+    message: `You exceeded your current quota. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits.\n* Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: ${model}`,
+    details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }]);
+  assert.match(r.err, /gemini-3\.5-flash-lite: 429 .*limit: 20, model: gemini-3\.5-flash-lite \[GenerateRequestsPerDayPerProjectPerModel-FreeTier\]/);
+});
+
 test('лимит в минуту — сколько подождать', async () => {
   const r = await search(undefined, ({ model }) => model === 'gemini-3-flash'
     ? quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '50s')

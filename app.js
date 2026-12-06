@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 49;
+const VERSION = 50;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -324,8 +324,14 @@ function rankModels(names, kind) {
     const lite = /lite/.test(n), preview = /preview/.test(n);
     return (kind === 'json' ? (lite ? 0 : 4) : (lite ? 4 : 0)) + (preview ? 2 : 0);
   };
-  return names.filter(n => /^gemini-/.test(n) && /flash/.test(n) && !NOT_TEXT.test(n))
+  const sorted = names.filter(n => /^gemini-/.test(n) && /flash/.test(n) && !NOT_TEXT.test(n))
     .sort((a, b) => group(a) - group(b) || ver(b) - ver(a) || a.localeCompare(b));
+  // Бесплатный лимит у Google — отдельно на каждую модель, и у обычных flash он бывает исчерпан или равен нулю,
+  // когда у lite он есть (и наоборот). Поэтому чередуем: лучшая подходящая, лучшая из другой группы, следующая…
+  const pref = sorted.filter(n => /lite/.test(n) === (kind === 'json')), other = sorted.filter(n => !pref.includes(n));
+  const out = [];
+  for (let i = 0; i < Math.max(pref.length, other.length); i++) out.push(...[pref[i], other[i]].filter(Boolean));
+  return out;
 }
 async function availableModels(force) {
   const c = S.modelCache;
@@ -373,7 +379,7 @@ function quotaOf(e) {
   const perDay = !perMin && (/PerDay/i.test(ids) || /per day/i.test(msg));
   // «limit: 0» — бесплатного лимита на эту модель нет вовсе (а не «кончился»)
   const zero = /\blimit:\s*0\b/.test(msg) || det.some(d => (d.violations || []).some(v => String(v.quotaValue) === '0'));
-  return { perDay, perMin, zero, retry: Math.ceil(parseFloat(rd || (m && m[1]) || 0) || 0) };
+  return { perDay, perMin, zero, ids, retry: Math.ceil(parseFloat(rd || (m && m[1]) || 0) || 0) };
 }
 // Когда обновится дневной лимит: полночь по тихоокеанскому времени — в часах телефона
 function quotaReset() {
@@ -462,8 +468,10 @@ async function gemini(body, kind = 'json', limit = kind) {
       }
       catch (e) {
         if (!(e instanceof GemErr) || e.fatal || e.status === 'timeout') throw e; // долго ждали — другие модели не пробуем
-        if (e.status === 503 || e.status === 500 ? attempt === 1 : true) log.push(`${m}: ${e.status} ${e.raw.split('\n')[0].slice(0, 300)}`);
-        if (e.status === 429 && e.q.zero) { // у бесплатного ключа этой модели нет — запоминаем и берём следующую, попытка не в счёт
+        if (e.status === 503 || e.status === 500 ? attempt === 1 : true) log.push(`${m}: ${e.status} ${e.raw.replace(/\s+/g, ' ').replace(/ For more information on this error.*?(?=\* |Quota|$)/, ' ').trim().slice(0, 500)}${e.q.ids ? ` [${e.q.ids}]` : ''}`);
+        // у бесплатного ключа этой модели нет («limit: 0») или Google её больше не даёт (404 «no longer available»):
+        // запоминаем и берём следующую, попытка не в счёт
+        if ((e.status === 429 && e.q.zero) || e.status === 404) {
           S.noFree = { ...(S.noFree || {}), [m]: Date.now() };
           if (!last) last = e;
           break;
