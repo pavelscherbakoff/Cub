@@ -27,7 +27,7 @@ const RECIPES = [
 ];
 const DATA = {
   dataVersion: 5, recipes: RECIPES, menu: { borsch: 6, kotlety: 4, pure: 4, bliny: 4, salat: 2 }, view: 'menu',
-  settings: { key: 'demo' }, hints: { vpn: 1 },
+  settings: { key: 'demo' }, hints: { vpn: 1, staples: 1 },
 };
 
 async function shot(name, fn, scheme = 'light') {

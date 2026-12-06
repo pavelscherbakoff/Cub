@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 54;
+const VERSION = 55;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1335,7 +1335,7 @@ const dishOf = r => DISHES.includes(r.dish) ? r.dish : OTHER;
 const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]).filter(([, l]) => l.length);
 
 // ---------- Отрисовка ----------
-const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Продукты', list: 'Покупки', settings: 'Настройки' };
+const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Докупить', list: 'Покупки', settings: 'Настройки' };
 const APP_NAME = EN ? 'Menu to Cart' : 'Корзинка рецептов';
 let busy = '', err = '', errRaw = '';
 let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'add' — индикатор в окне «Новый рецепт»
@@ -1378,7 +1378,7 @@ const VIEWS = {
   <div class="clearable"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${T('Блюдо или ссылка')}" value="${esc(S.query)}" aria-label="${T('Что приготовить')}">${clearBtn('q')}</div>
   <button class="btn primary" ${busy ? 'disabled' : ''}>${T('Найти')}</button>
 </form>
-${!EN && !(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Продукты» работают без интернета.
+${!EN && !(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Докупить» работают без интернета.
   <div class="row"><button class="btn sm" data-act="hintok" data-k="vpn">Понятно</button></div></div>` : ''}
 ${noKey ? `<div class="note">${T('Для поиска нужен бесплатный ключ Gemini.')} <a href="#" data-go="settings">${T('Открыть настройки')}</a></div>` : ''}
 ${busyAt === 'add' ? '' : busyBox()}
@@ -1443,7 +1443,9 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
 
   staples() {
     const picked = Object.keys(S.picks).length;
-    return `
+    // что это за вкладка: продукты здесь — не ингредиенты рецептов, а покупки сверх меню; подсказка — пока не нажали «Понятно»
+    return `${!(S.hints && S.hints.staples) ? `<div class="note st-about">${T('Здесь то, что покупают не для рецептов: молоко, хлеб, кофе, бытовая химия. Отметьте нужное и нажмите «В список покупок» — это попадёт в «Покупки» вместе с продуктами для блюд из «Меню».')}
+  <div class="row"><button class="btn sm" data-act="hintok" data-k="staples">${T('Понятно')}</button></div></div>` : ''}
 <input id="stq" type="search" autocomplete="off" enterkeyhint="search" placeholder="${T('Найти: молоко, кофе, губки…')}" aria-label="${T('Найти')}" value="${esc(stQ)}">
 <div class="seg st-show" role="group" aria-label="${T('Что показать')}">${[['all', T('Все')], ['picked', `${T('Выбрано')}${picked ? ` · ${picked}` : ''}`]].map(([k, l]) =>
   `<button aria-pressed="${stShow === k}" class="${stShow === k ? 'on' : ''}" data-act="stshow" data-k="${k}">${l}</button>`).join('')}</div>
@@ -1461,7 +1463,7 @@ ${groups.map(([c, list]) => `<h2 class="cat">${esc(c)}</h2><div class="group">` 
   <input id="an" type="text" enterkeyhint="done" placeholder="${T('Добавить: хлеб, молоко 1 л, яйца 10')}" aria-label="${T('Добавить продукт')}">
   <button class="btn primary">${T('Добавить')}</button>
 </form>`;
-    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>${T('Список пуст')}</b>${T('Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Продукты» или добавьте продукт вручную.')}</div><div class="row"><button class="btn primary" data-go="menu">${T('Выбрать блюда')}</button><button class="btn" data-go="staples">${T('Без рецептов')}</button></div>`;
+    if (!L || !L.items.length) return `${addForm}<div class="empty"><b>${T('Список пуст')}</b>${T('Выберите блюда на вкладке «Меню», отметьте покупки во вкладке «Докупить» или добавьте продукт вручную.')}</div><div class="row"><button class="btn primary" data-go="menu">${T('Выбрать блюда')}</button><button class="btn" data-go="staples">${T('Без рецептов')}</button></div>`;
     const hasHome = L.items.some(isHomeItem), hasFood = L.items.some(i => !isHomeItem(i));
     if (!(hasHome && hasFood)) listSeg = 'all';
     const inSeg = i => listSeg === 'all' || (listSeg === 'home') === isHomeItem(i);
@@ -1509,7 +1511,7 @@ ${home.length ? `<details class="card"><summary>${T('Есть дома, не п�
   ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? T('всегда есть дома') : T('отмечено для этого списка')}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
-  <button class="btn" data-go="staples">${T('+ Продукты')}</button>
+  <button class="btn" data-go="staples">${T('+ Докупить')}</button>
   <button class="btn" data-act="copy">${T('Скопировать список')}</button>
   ${done ? `<button class="btn" data-act="untick">${T('Снять отметки')}</button>` : ''}
 </div>`;
@@ -1539,7 +1541,7 @@ ${EN ? `<section class="setsec"><h2 class="sethead"><span class="seticon" aria-h
   `<button aria-pressed="${unitSys() === k}" class="${unitSys() === k ? 'on' : ''}" data-act="units" data-k="${k}">${l}</button>`).join('')}</div>
 <p class="hint">How amounts are shown in recipes and the shopping list. Recipes are stored in grams and milliliters, so switching never changes them.</p>
 </section>` : ''}
-<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>${T('Продукты')}</h2>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🧺</span>${T('Докупить')}</h2>
 <label class="f">${T('Категории')}</label>
 <p class="hint">${T('Галочка «по количеству» — выбирать числом (2 л, 10 шт). Без неё — просто отметить, что купить. Порядок меняется перетаскиванием за ≡.')}</p>
 <div class="group drag-list">${S.staples.cats.map(c => `<div class="strow"><button class="drag" data-drag="${esc(c.id)}" aria-label="${T('Переместить «{0}»: перетащите или стрелки вверх/вниз', esc(c.name))}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="stname" style="padding-left:2px"><b>${esc(c.name)}</b><small>${c.kind === 'food' ? T('еда') : T('для дома')} · ${T('{0} поз.', S.staples.items.filter(i => i.cat === c.id).length)}</small></div>

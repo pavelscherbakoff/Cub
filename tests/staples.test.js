@@ -1,4 +1,4 @@
-// Раздел «Продукты» (раньше «Без рецептов»): свёрнутые категории, «Все / Выбрано», поиск, добавление в список вместе с рецептами, свои позиции и категории.
+// Раздел «Докупить» (раньше «Продукты», «Без рецептов»): свёрнутые категории, «Все / Выбрано», поиск, добавление в список вместе с рецептами, свои позиции и категории.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { open, close, ing, recipe, state, items, go, stapleRow } = require('./helpers');
@@ -12,7 +12,7 @@ const heads = p => p.$$eval('.acc-h', x => x.map(e => (e.getAttribute('aria-expa
 test('категории свёрнуты, раскрывается одна; «Все / Выбрано»; поиск — без сворачивания', async () => {
   const p = await open({ data: { recipes: [], view: 'search', settings: { key: 'x' } } });
   await go(p, 'staples');
-  assert.equal(await p.textContent('#title'), 'Продукты');
+  assert.equal(await p.textContent('#title'), 'Докупить');
   assert.deepEqual(await p.$$eval('#stl h2.block', x => x.map(e => e.textContent)), ['Еда', 'Для дома'], 'вместо «Всё / Еда / Для дома» — подзаголовки');
   assert.equal(await p.$('.chips'), null, 'фильтров-чипсов нет');
   assert.equal(await p.$('[data-act=stseg]'), null);
@@ -101,5 +101,16 @@ test('своя позиция и своя категория', async () => {
   const c = (await state(p)).staples.cats.at(-1);
   assert.deepEqual([c.name, c.kind, c.count], ['Аптека', 'home', false]);
   assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('вкладка «Докупить» объясняет, для чего она, пока не нажали «Понятно»', async () => {
+  const p = await open({ data: { recipes: [], view: 'staples', settings: { key: 'x' } } });
+  assert.match(await p.textContent('.st-about'), /не для рецептов[\s\S]*попадёт в «Покупки»/);
+  await p.click('.st-about [data-act=hintok]');
+  assert.equal(await p.$('.st-about'), null);
+  await go(p, 'menu'); await go(p, 'staples');
+  assert.equal(await p.$('.st-about'), null, 'больше не показываем');
+  assert.ok((await state(p)).hints.staples);
   await p.close();
 });
