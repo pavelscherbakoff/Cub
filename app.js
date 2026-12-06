@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 52;
+const VERSION = 53;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1535,7 +1535,7 @@ ${EN ? `<section class="setsec"><h2 class="sethead"><span class="seticon" aria-h
   <select id="nck" aria-label="${T('Тип категории')}" style="width:auto;flex:none"><option value="food">${T('Еда')}</option><option value="home">${T('Для дома')}</option></select>
   <button class="btn" data-act="catadd">${T('Добавить')}</button></div>
 </section>
-<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🏠</span>${T('Список покупок')}</h2>
+<section class="setsec"><h2 class="sethead"><span class="seticon" aria-hidden="true">🏠</span>${EN ? 'Cart' : 'Список покупок'}</h2>
 <label class="f">${T('Всегда есть дома')}</label>
 ${(S.pantry || []).length ? `<p class="hint">${T('Эти продукты не попадают в список покупок. Нажмите, чтобы убрать.')}</p><div class="row">${S.pantry.map(p => `<button class="btn" data-act="unpantry" data-key="${esc(p.key)}">${esc(cap(p.name))} ✕</button>`).join('')}</div>`
   : `<p class="hint">${T('Пока пусто. В списке покупок нажмите на домик у продукта и отметьте «Всегда есть дома».')}</p>`}
