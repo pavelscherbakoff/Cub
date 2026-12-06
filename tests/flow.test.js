@@ -68,6 +68,25 @@ test('лимит на всех моделях — понятное сообще�
   assert.match(r.err, /лимит/i);
 });
 
+// Ответ Google при исчерпанном лимите: какой лимит — в quotaId, сколько ждать — в RetryInfo
+const quota = (id, delay) => [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED',
+  message: `You exceeded your current quota. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20\nPlease retry in ${delay}.`,
+  details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: id }] },
+    { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: delay }] } }];
+
+test('дневной лимит на всех моделях — когда обновится, в часах телефона', async () => {
+  const r = await search(undefined, () => quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '41s'));
+  assert.match(r.err, /Дневной бесплатный лимит Gemini исчерпан на всех моделях\. Он обновится в \d\d:\d\d/);
+  assert.doesNotMatch(r.err, /подождите минуту/i);
+});
+
+test('лимит в минуту — сколько подождать', async () => {
+  const r = await search(undefined, ({ model }) => model === 'gemini-3-flash'
+    ? quota('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '50s')
+    : quota('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '17.4s'));
+  assert.match(r.err, /лимит Gemini на число запросов в минуту\. Подождите 18 с/);
+});
+
 test('страна не поддерживается — сразу сообщение про VPN, без перебора моделей', async () => {
   const r = await search(undefined, () => fail(400, 'User location is not supported for the API use.'));
   assert.match(r.err, /VPN/);

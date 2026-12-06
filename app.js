@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 46;
+const VERSION = 47;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -359,13 +359,33 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 let lastModel = '';
 let lastMeta = null; // groundingMetadata последнего ответа: настоящие страницы, найденные Google
 
-function explain(status, msg) {
+// Какой лимит сработал: Google пишет это в ответе (quotaId …PerDay… / …PerMinute…, «Please retry in 33s»)
+function quotaOf(e) {
+  const det = (e && Array.isArray(e.details)) ? e.details : [];
+  const ids = det.flatMap(d => (Array.isArray(d.violations) ? d.violations : []).map(v => String(v.quotaId || ''))).join(' ');
+  const msg = String((e && e.message) || '');
+  const rd = det.map(d => d.retryDelay).find(Boolean), m = msg.match(/retry in ([\d.]+)\s*s/i);
+  const perMin = /PerMinute/i.test(ids) || /per minute/i.test(msg);
+  const perDay = !perMin && (/PerDay/i.test(ids) || /per day/i.test(msg));
+  return { perDay, perMin, retry: Math.ceil(parseFloat(rd || (m && m[1]) || 0) || 0) };
+}
+// Когда обновится дневной лимит: полночь по тихоокеанскому времени — в часах телефона
+function quotaReset() {
+  const now = Date.now();
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour12: false, hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    .formatToParts(now).map(x => [x.type, x.value]));
+  const since = ((+p.hour % 24) * 3600 + +p.minute * 60 + +p.second) * 1000;
+  return new Date(now - since + 864e5).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+}
+function explain(status, msg, q = {}) {
   const m = String(msg || '');
-  if (EN) return L.explain(status, m);
+  if (EN) return L.explain(status, m, q, status === 429 && q.perDay ? quotaReset() : '');
   if (/location is not supported|not available in your country|User location/i.test(m))
     return 'Gemini недоступен в вашей стране. Включите VPN и попробуйте снова.';
   if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
     return 'Ключ Gemini не подходит. Проверьте его в настройках.';
+  if (status === 429 && q.perDay) return `Дневной бесплатный лимит Gemini исчерпан на всех моделях. Он обновится в ${quotaReset()} (в полночь по тихоокеанскому времени).`;
+  if (status === 429 && q.perMin) return `Сработал лимит Gemini на число запросов в минуту. Подождите ${q.retry ? `${q.retry} с` : 'минуту'} и попробуйте снова.`;
   if (status === 429) return 'Бесплатный лимит Gemini исчерпан на всех моделях. Если это лимит в минуту — подождите минуту. Дневной лимит обновляется около 11:00 по Москве.';
   if (status === 404) return 'Ни одна из моделей Gemini не найдена. Нажмите «Проверить ключ» в настройках и очистите поле «Модель».';
   if (status === 503 || status === 500) return 'Серверы Gemini сейчас перегружены (все модели). Попробуйте через пару минут.';
@@ -374,7 +394,7 @@ function explain(status, msg) {
   return `Ошибка Gemini (${status}).`;
 }
 class GemErr extends Error {
-  constructor(status, raw) { super(explain(status, raw)); this.status = status; this.raw = String(raw || ''); }
+  constructor(status, raw, q) { super(explain(status, raw, q)); this.status = status; this.raw = String(raw || ''); this.q = q || {}; }
   get fatal() { return this.status === 403 || /location|API key/i.test(this.raw); }
 }
 function needKey() {
@@ -410,7 +430,7 @@ async function callModel(model, body, kind = 'json') {
   const r = await request(`${API}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(needKey())}`,
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, limitMs(kind));
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new GemErr(r.status, j.error && j.error.message);
+  if (!r.ok) throw new GemErr(r.status, j.error && j.error.message, r.status === 429 ? quotaOf(j.error) : null);
   const c = j.candidates && j.candidates[0];
   const text = ((c && c.content && c.content.parts) || []).map(p => p.text || '').join('');
   if (!text) throw new GemErr(-1, c && c.finishReason);
@@ -420,6 +440,7 @@ async function callModel(model, body, kind = 'json') {
 async function gemini(body, kind = 'json', limit = kind) {
   needKey();
   let last;
+  const limits = []; // лимиты моделей, на которых он кончился
   const chain = await modelChain(kind);
   for (const m of chain) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -432,10 +453,17 @@ async function gemini(body, kind = 'json', limit = kind) {
       catch (e) {
         if (!(e instanceof GemErr) || e.fatal || e.status === 'timeout') throw e; // долго ждали — другие модели не пробуем
         if (!last || last.status === -1 || e.status === 429) last = e;
+        if (e.status === 429) limits.push(e.q);
         if ((e.status === 503 || e.status === 500) && attempt === 0) { await sleep(2500); continue; }
         break; // лимит, нет модели, модель не умеет поиск — следующая модель
       }
     }
+  }
+  // лимит кончился на всех моделях: «дневной» — только если на всех дневной, иначе — сколько ждать (меньшее)
+  if (last && last.status === 429 && limits.length > 1) {
+    const day = limits.every(q => q.perDay), min = limits.filter(q => q.perMin);
+    const retry = Math.min(...min.map(q => q.retry || 60));
+    throw new GemErr(429, last.raw, day ? { perDay: true } : min.length ? { perMin: true, retry: retry === 60 && !min.some(q => q.retry) ? 0 : retry } : {});
   }
   throw last;
 }
@@ -543,7 +571,7 @@ async function importUrl(url) {
       log.push(`${name}: ${e.status === 'timeout' ? T('нет ответа') : e.message}${e.raw ? ' — ' + e.raw : ''}`);
       // лимит исчерпан: дальнейшие попытки только тратят его — говорим об этом прямо
       if (e.status === 429) {
-        const q = new Error((log.length > 1 ? T('Страница по ссылке не открылась, а дальше закончился бесплатный лимит Gemini.') + ' ' : '')
+        const q = new Error((log.length > 1 ? T('Прочитать страницу напрямую не удалось, а бесплатный лимит Gemini закончился.') + ' ' : '')
           + e.message + ' ' + T('Пока можно открыть страницу, скопировать текст рецепта и вставить его в «Рецепты» → «Добавить рецепт» — разбор текста тоже тратит лимит, но один запрос.'));
         q.raw = log.join('\n');
         throw q;

@@ -39,7 +39,7 @@
     // рецепт по ссылке
     'Gemini ответил, что рецепта не нашёл': 'Gemini said it found no recipe',
     'нет ответа': 'no response',
-    'Страница по ссылке не открылась, а дальше закончился бесплатный лимит Gemini.': 'The page did not open, and then the free Gemini limit ran out.',
+    'Прочитать страницу напрямую не удалось, а бесплатный лимит Gemini закончился.': 'The page could not be read directly, and the free Gemini limit has run out.',
     'Пока можно открыть страницу, скопировать текст рецепта и вставить его в «Рецепты» → «Добавить рецепт» — разбор текста тоже тратит лимит, но один запрос.': 'For now you can open the page, copy the recipe text and paste it in Recipes → Add recipe — reading text also uses the limit, but only one request.',
     'Открываю страницу…': 'Opening the page…',
     'Страница открыта — разбираю ингредиенты…': 'Page opened — reading the ingredients…',
@@ -481,11 +481,13 @@
   }
 
   // Ошибки Gemini — без советов про VPN и московское время
-  function explain(status, m) {
+  function explain(status, m, q = {}, reset = '') {
     if (/location is not supported|not available in your country|User location/i.test(m))
       return 'Gemini is not available in your country or region.';
     if (/API key not valid|API_KEY_INVALID|API key expired/i.test(m) || status === 403)
       return 'The Gemini key does not work. Check it in Settings.';
+    if (status === 429 && q.perDay) return `The free daily Gemini limit is used up on all models. It resets at ${reset} (midnight Pacific time).`;
+    if (status === 429 && q.perMin) return `Gemini's requests-per-minute limit was hit. Wait ${q.retry ? q.retry + ' s' : 'a minute'} and try again.`;
     if (status === 429) return 'The free Gemini limit is used up on all models. If it is the per-minute limit, wait a minute. The daily limit resets at midnight Pacific time.';
     if (status === 404) return 'None of the Gemini models were found. Tap “Check key” in Settings and clear the Model field.';
     if (status === 503 || status === 500) return 'Gemini servers are overloaded right now (all models). Try again in a couple of minutes.';

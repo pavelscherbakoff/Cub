@@ -274,7 +274,7 @@ test('по ссылке кончился лимит — попытки прек�
   await pasteUrl(p, 'https://menunedeli.ru/recipe/x/');
   await idle(p);
   const e = await p.textContent('#dlg .err');
-  assert.match(e, /не открылась, а дальше закончился бесплатный лимит Gemini/);
+  assert.match(e, /напрямую не удалось, а бесплатный лимит Gemini закончился/);
   assert.doesNotMatch(e, /Найти рецепт по названию/, 'после лимита дальше не пробуем');
   assert.equal(p.calls.filter(c => c.includes('google_search')).length, 2, 'одна попытка поиска на двух моделях: ' + p.calls.join(', '));
   assert.deepEqual(p.errs, []);

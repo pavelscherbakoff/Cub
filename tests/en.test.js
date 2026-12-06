@@ -188,3 +188,15 @@ test('русская и английская версии не мешают др
   assert.deepEqual(p.errs, []);
   await p.context().close();
 });
+
+test('лимит Gemini по-английски: дневной — время обновления, в минуту — сколько ждать', async () => {
+  const quota = id => [429, { error: { code: 429, message: 'You exceeded your current quota. Please retry in 30s.',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: id }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '30s' }] } }];
+  for (const [id, re] of [['GenerateRequestsPerDayPerProjectPerModel-FreeTier', /daily Gemini limit is used up on all models\. It resets at \d{1,2}:\d\d (AM|PM)/],
+    ['GenerateRequestsPerMinutePerProjectPerModel-FreeTier', /requests-per-minute limit was hit\. Wait 30 s/]]) {
+    const p = await open({ en: true, locale: 'en-US', data: { recipes: [], settings: { key: 'k', model: '' } }, gemini: () => quota(id) });
+    await p.fill('#q', 'pancakes'); await p.press('#q', 'Enter'); await idle(p);
+    assert.match(await p.textContent('.err'), re);
+    await p.context().close();
+  }
+});
