@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 51;
+const VERSION = 52;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -428,7 +428,8 @@ function needKey() {
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
 // url — Gemini открывает страницу: не открылась за 10 с — ищем её через поиск Google
-const LIMIT_MS = { json: 45000, search: 60000, url: 10000, page: 12000 };
+// url — Gemini открывает страницу сам; бывает и 15–20 с, а поиск Google (следующий шаг) у бесплатного ключа часто недоступен
+const LIMIT_MS = { json: 45000, search: 60000, url: 25000, page: 12000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Cancelled'); } }
@@ -601,7 +602,15 @@ async function importUrl(url) {
   const ask = how => EN ? `${how} ${url} and write out the recipe from that page in full: title; website; number of servings; cooking time; the FULL ingredient list with exact quantities and units; cooking steps. Write in English. Do not make anything up. If the page could not be opened or has no recipe, reply only "${NO_RECIPE}".`
     : `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
   const log = [];
+  let toolsOff = false; // Gemini ответил «лимит» на запрос с инструментом (поиск Google, открыть страницу) — инструменты больше не пробуем
+  const limitErr = e => {
+    const q = new Error((log.length > 1 ? T('Прочитать страницу напрямую не удалось, а бесплатный лимит Gemini закончился.') + ' ' : '')
+      + e.message + ' ' + T('Пока можно открыть страницу, скопировать текст рецепта и вставить его в «Рецепты» → «Добавить рецепт» — разбор текста тоже тратит лимит, но один запрос.'));
+    q.raw = log.join('\n');
+    return q;
+  };
   const attempt = async (name, prompt, tool, limit) => {
+    if (toolsOff) return '';
     try {
       const t = await gemini({ ...user(prompt), tools: [tool] }, 'search', limit);
       if (!t.includes(NO_RECIPE)) return t;
@@ -609,13 +618,9 @@ async function importUrl(url) {
     } catch (e) {
       if (!(e instanceof GemErr) || e.fatal) throw e;
       log.push(`${name}: ${e.status === 'timeout' ? T('нет ответа') : e.message}${e.raw ? ' — ' + e.raw : ''}`);
-      // лимит исчерпан: дальнейшие попытки только тратят его — говорим об этом прямо
-      if (e.status === 429) {
-        const q = new Error((log.length > 1 ? T('Прочитать страницу напрямую не удалось, а бесплатный лимит Gemini закончился.') + ' ' : '')
-          + e.message + ' ' + T('Пока можно открыть страницу, скопировать текст рецепта и вставить его в «Рецепты» → «Добавить рецепт» — разбор текста тоже тратит лимит, но один запрос.'));
-        q.raw = log.join('\n');
-        throw q;
-      }
+      // «лимит» на запрос с инструментом: у бесплатного ключа часто нет лимита именно на поиск Google и чтение страниц,
+      // а обычные запросы работают. Дальше — рецепт по названию блюда из ссылки, без инструментов (шаг 5).
+      if (e.status === 429) toolsOff = true;
     }
     return '';
   };
@@ -656,6 +661,26 @@ async function importUrl(url) {
 Write it out in full: title; website; number of servings; cooking time; the FULL ingredient list with exact quantities and units; cooking steps. Write in English. Do not make anything up. If nothing is found, reply only "${NO_RECIPE}".` : `Страница ${url} не открывается. По адресу понятно, какое это блюдо (слова в адресе — русские слова латиницей). Найди через поиск Google рецепт этого блюда: сначала на сайте ${host}, а если там не найдётся — самый близкий рецепт на другом известном сайте с рецептами.
 Выпиши его полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если ничего не нашлось — ответь только «${NO_RECIPE}».`, { google_search: {} });
     similar = !!text;
+  }
+  if (!text && toolsOff) {
+    // 5. Поиск и чтение страниц для ключа недоступны: Gemini пишет рецепт этого блюда по названию из адреса,
+    // из своих знаний. Это не текст страницы — так и пишем в результате (from: 'memory').
+    step(T('Поиск Google для вашего ключа недоступен — Gemini пишет рецепт этого блюда по названию из ссылки…'));
+    let res;
+    try {
+      res = await toJson(EN ? `The address ${url} (website ${host}) is a recipe page; the words in the address tell which dish it is. The page cannot be opened and the internet cannot be searched right now. Write the classic recipe of this dish from your own knowledge, the way it is usually made, with real proportions. Write in English. If the dish cannot be understood from the address, return an empty array.
+servings — number of servings. source — "Gemini". url — an empty string.`
+        : `Адрес ${url} (сайт ${host}) — страница с рецептом; слова в адресе подскажут, какое это блюдо (часто это русские слова латиницей). Открыть страницу и искать в интернете сейчас нельзя. Напиши классический рецепт этого блюда из своих знаний — как его обычно готовят, с реальными пропорциями. Пиши по-русски. Если по адресу нельзя понять, какое это блюдо, верни пустой массив.
+servings — число порций. source — «Gemini». url — пустая строка.`);
+    } catch (e) {
+      if (e instanceof GemErr && e.status === 429) throw limitErr(e);
+      throw e;
+    }
+    if (res.length) {
+      for (const r of res) { r.url = safeUrl(url); r.source = host; } // ссылка — чтобы сверить с оригиналом
+      return { res, similar: 'memory' };
+    }
+    log.push(T('По адресу Gemini не понял, какое это блюдо'));
   }
   if (!text) {
     const e = new Error(T('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».'));
@@ -1328,7 +1353,8 @@ function metaLine(r) {
 const isSaved = r => S.recipes.some(x => x.id === r.id);
 // Крестик «Очистить» в поле: виден, только когда в поле что-то есть (CSS :placeholder-shown)
 const clearBtn = id => `<button type="button" class="clear-btn" data-act="clearfield" data-for="${id}" aria-label="${T('Очистить')}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M7 7l10 10M17 7 7 17"/></svg></button>`;
-const FROM_NOTE = { url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' };
+const FROM_NOTE = { url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей',
+  memory: 'Страницу прочитать не удалось, а поиск Google для вашего ключа Gemini недоступен. Это рецепт этого блюда от самого Gemini — по названию из ссылки, а не со страницы: сверьте его с оригиналом' };
 
 const VIEWS = {
   search() {
@@ -2180,7 +2206,7 @@ function parseInput(t, at = '') {
     return run(T('Читаю рецепт по ссылке… Обычно это 10–30 секунд.'), async () => {
       const { res, similar } = await importUrl(m[0]);
       if (!res.length) throw new Error(T('На странице не нашлось рецепта с ингредиентами.'));
-      done(res, similar ? 'similar' : 'url');
+      done(res, similar === 'memory' ? 'memory' : similar ? 'similar' : 'url');
     }, at);
   }
   return run(T('Разбираю рецепт…'), async () => {

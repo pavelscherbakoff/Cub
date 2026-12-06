@@ -271,12 +271,34 @@ test('сайт не пускает Gemini (как menunedeli.ru) — рецеп�
 test('по ссылке кончился лимит — попытки прекращаются, в ошибке прямо сказано про лимит', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
     kind === 'url_context' ? HANG : fail(429, 'You exceeded your current quota') });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 1500; });
   await pasteUrl(p, 'https://menunedeli.ru/recipe/x/');
   await idle(p);
   const e = await p.textContent('#dlg .err');
   assert.match(e, /напрямую не удалось, а бесплатный лимит Gemini закончился/);
   assert.doesNotMatch(e, /Найти рецепт по названию/, 'после лимита дальше не пробуем');
   assert.equal(p.calls.filter(c => c.includes('google_search')).length, 2, 'одна попытка поиска на двух моделях: ' + p.calls.join(', '));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('поиск Google для ключа недоступен (429), обычные запросы работают — рецепт по названию из ссылки, с пометкой', async () => {
+  const prompts = [];
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => {
+    prompts.push(prompt);
+    if (kind === 'json') return ok(JSON.stringify(PARSED));
+    if (kind === 'url_context') return HANG;
+    return fail(429, 'You exceeded your current quota, please check your plan and billing details.');
+  } });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 1500; });
+  await pasteUrl(p, 'https://www.simplyrecipes.com/recipes/homemade_pepperoni_pizza/');
+  await idle(p);
+  assert.equal(p.calls.filter(c => c.includes('google_search')).length, 2, 'поиск — одна попытка, по названию уже не ищем: ' + p.calls.join(', '));
+  assert.ok(prompts.some(t => /homemade_pepperoni_pizza[\s\S]*из своих знаний/.test(t)), 'рецепт по названию из адреса');
+  const r = (await added(p))[0];
+  assert.ok(r, 'рецепт добавлен');
+  assert.equal(r.url, 'https://www.simplyrecipes.com/recipes/homemade_pepperoni_pizza/', 'ссылка — на оригинал, чтобы сверить');
+  assert.match(await p.textContent('#dlg'), /поиск Google для вашего ключа Gemini недоступен/);
   assert.deepEqual(p.errs, []);
   await p.close();
 });

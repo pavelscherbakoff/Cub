@@ -57,6 +57,9 @@
     'Страница недоступна для Gemini — ищу этот рецепт по названию…': 'Gemini cannot open the page — searching for this recipe by name…',
     'Найти рецепт по названию': 'Find the recipe by name',
     'Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».': 'Could not read a recipe from this link. Open the page, copy the recipe text and paste it in Recipes → Add recipe.',
+    'Поиск Google для вашего ключа недоступен — Gemini пишет рецепт этого блюда по названию из ссылки…': 'Google Search is not available for your key — Gemini is writing a recipe for this dish from the name in the link…',
+    'По адресу Gemini не понял, какое это блюдо': 'Gemini could not tell the dish from the address',
+    'Страницу прочитать не удалось, а поиск Google для вашего ключа Gemini недоступен. Это рецепт этого блюда от самого Gemini — по названию из ссылки, а не со страницы: сверьте его с оригиналом': 'The page could not be read and Google Search is not available for your Gemini key. This recipe for the dish comes from Gemini itself — based on the name in the link, not the page: compare it with the original',
     'Рецепт найден — разбираю ингредиенты…': 'Recipe found — reading the ingredients…',
     'Рецепт на сайте': 'Recipe on the website',
     // данные
