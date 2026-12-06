@@ -30,6 +30,7 @@
     'Конец дня': 'End of day',
     // общее
     'Вернуть': 'Undo',
+    'Очистить': 'Clear',
     'по вкусу': 'to taste',
     'Без названия': 'Untitled',
     'Нет ключа Gemini. Откройте настройки (шестерёнка вверху) и вставьте ключ.': 'No Gemini key. Open Settings (the gear at the top) and paste your key.',

@@ -15,7 +15,7 @@ const gem = ({ kind }) => kind === 'json' ? ok(JSON.stringify(FOUND)) : ok('Ре
 
 test('поиск, сохранение, меню и суммирование списка', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'AIzaTEST' } }, gemini: gem });
-  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
   assert.ok(p.calls.some(c => c.endsWith('/google_search→200')), 'поиск через Google Search');
   assert.ok(p.calls.some(c => c.endsWith('/json→200')), 'разбор в JSON');
   while (await p.$('[data-act=save]')) await p.click('[data-act=save]');
@@ -48,7 +48,7 @@ test('поиск, сохранение, меню и суммирование с�
 const R1 = JSON.stringify(FOUND.slice(0, 1));
 const search = async (models, gemini) => {
   const p = await open({ data: { recipes: [], settings: { key: 'AIzaX' } }, models, gemini });
-  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
   const err = (await p.$('.err')) ? await p.textContent('.err') : '';
   const cards = (await p.$$('[data-act=save]')).length;
   assert.deepEqual(p.errs, []);
@@ -85,14 +85,14 @@ test('модели без бесплатного лимита («limit: 0») н�
   const zero = m => [429, { error: { code: 429, message: `Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: ${m}` } }];
   const p = await open({ data: { recipes: [], settings: { key: 'AIzaX' } }, models,
     gemini: ({ model, kind }) => model !== 'gemini-2.0-flash' ? zero(model) : ok(kind === 'json' ? R1 : 'борщ…') });
-  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
   assert.equal(await p.$('.err'), null, await p.textContent('#main'));
   assert.equal((await p.$$('[data-act=save]')).length, 1);
   const s = await state(p);
   assert.ok(s.noFree['gemini-3.5-flash'] > 0 && !s.noFree['gemini-2.0-flash']);
   // следующий поиск сразу идёт к модели с лимитом
   p.calls.length = 0;
-  await p.fill('#q', 'щи'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'щи'); await p.click('#sf .btn.primary'); await idle(p);
   assert.deepEqual(p.calls.filter(c => c !== 'list'), ['gemini-2.0-flash/google_search→200', 'gemini-2.0-flash/json→200']);
   await p.close();
 });
@@ -135,7 +135,7 @@ test('ссылки на сайты: страницы из найденных Goo
     if (kind === 'json') { prompt = t; return ok(JSON.stringify(R(''))); }
     return [200, { candidates: [{ content: { parts: [{ text: 'Рецепты борща…' }] }, groundingMetadata: META }] }];
   } });
-  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
   assert.match(prompt, /Сайты, на которых найдены рецепты: eda\.ru, povarenok\.ru/, 'Gemini знает, какие сайты нашёл Google');
   const res = (await state(p)).results;
   assert.deepEqual(res.map(r => r.url), [
@@ -155,7 +155,7 @@ test('поиск Google недоступен — у предложенных Gem
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'json'
     ? ok(JSON.stringify([{ title: 'Окрошка', dish: 'Супы', servings: 4, source: 'Gemini', url: 'https://made.up/okroshka', steps: [], ingredients: [ing('квас', 1000, 'мл', 'Напитки')] }]))
     : fail(429, 'quota') });
-  await p.fill('#q', 'окрошка'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'окрошка'); await p.click('#sf .btn.primary'); await idle(p);
   const links = await p.$$eval('article.card a.btn', x => x.map(a => a.textContent.trim()));
   assert.deepEqual(links, [], 'выдуманный адрес не показывается');
   assert.equal((await state(p)).results[0].url, '');
@@ -189,7 +189,7 @@ test('у каждого найденного рецепта — ссылка н�
     return ok(JSON.stringify(['Борщ классический', 'Борщ с фасолью', 'Зелёный борщ', 'Борщ из головы'].map(title =>
       ({ title, dish: 'Супы', servings: 4, source: '', url: tag(title), steps: [], ingredients: [ing('свекла', 1, 'шт', 'Овощи и фрукты')] }))));
   } });
-  await p.fill('#q', 'борщ'); await p.click('#sf button'); await idle(p);
+  await p.fill('#q', 'борщ'); await p.click('#sf .btn.primary'); await idle(p);
   assert.match(prompt, /### Борщ классический\nИСТОЧНИК: https:\/\/source\/0/);
   assert.doesNotMatch(prompt, /### Борщ из головы\nИСТОЧНИК/, 'у рецепта без подтверждённой страницы метки нет');
   const res = (await state(p)).results;

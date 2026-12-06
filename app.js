@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 48;
+const VERSION = 49;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1307,6 +1307,8 @@ function metaLine(r) {
     u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.source || T('источник'))}</a>` : r.source ? `<span>${esc(r.source)}</span>` : ''}</div>`;
 }
 const isSaved = r => S.recipes.some(x => x.id === r.id);
+// Крестик «Очистить» в поле: виден, только когда в поле что-то есть (CSS :placeholder-shown)
+const clearBtn = id => `<button type="button" class="clear-btn" data-act="clearfield" data-for="${id}" aria-label="${T('Очистить')}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M7 7l10 10M17 7 7 17"/></svg></button>`;
 const FROM_NOTE = { url: 'Прочитано по ссылке', text: 'Разобрано из текста', similar: 'Сайт не пустил Gemini на страницу, поэтому рецепт найден через Google по названию блюда — сверьте его с вашей страницей' };
 
 const VIEWS = {
@@ -1314,7 +1316,7 @@ const VIEWS = {
     const noKey = !S.settings.key;
     return `
 <form id="sf" class="search" role="search">
-  <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${T('Блюдо или ссылка')}" value="${esc(S.query)}" aria-label="${T('Что приготовить')}">
+  <div class="clearable"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${T('Блюдо или ссылка')}" value="${esc(S.query)}" aria-label="${T('Что приготовить')}">${clearBtn('q')}</div>
   <button class="btn primary" ${busy ? 'disabled' : ''}>${T('Найти')}</button>
 </form>
 ${!EN && !(S.hints && S.hints.vpn) ? `<div class="note vpn">Поиск рецептов, чтение ссылок и изменение рецептов с AI работают через Google Gemini. <b>Из России Gemini доступен только через VPN.</b> Меню, список покупок и «Продукты» работают без интернета.
@@ -1627,7 +1629,7 @@ function openAdd() {
   const paste = `
   ${noKey ? `<div class="note">${T('Чтобы разобрать текст или ссылку, нужен бесплатный ключ Gemini.')} <a href="#" data-act="addkey">${T('Открыть настройки')}</a>. ${T('Без ключа рецепт можно ввести вручную.')}</div>` : ''}
   <p class="hint">${T('Ссылка на страницу с рецептом или текст рецепта с сайта или из сообщения. На Android можно нажать «Поделиться» на странице рецепта и выбрать «Корзинка рецептов».')}</p>
-  <textarea id="at" placeholder="${T('https://… или текст рецепта со списком ингредиентов')}">${esc(a.text)}</textarea>
+  <div class="clearable"><textarea id="at" placeholder="${T('https://… или текст рецепта со списком ингредиентов')}">${esc(a.text)}</textarea>${clearBtn('at')}</div>
   ${busy && !mine ? `<p class="hint">${T('Сейчас идёт поиск на вкладке «Поиск» — дождитесь его или отмените там.')}</p>` : ''}
   <div class="row"><button class="btn primary" data-act="addparse" ${busy || noKey ? 'disabled' : ''}>${T('Разобрать')}</button><button class="btn" data-act="close">${T('Закрыть')}</button></div>
   ${mine ? busyBox() + errBox() : ''}
@@ -1825,6 +1827,14 @@ const ACTS = {
     save(); $('#dlg').close(); render(); toast(T('Рецепт сохранён'));
   },
   cancelrun() { if (runCtl) runCtl.abort(); },
+  clearfield(_, el) {
+    const f = document.getElementById(el.dataset.for);
+    if (!f) return;
+    f.value = '';
+    f.dispatchEvent(new Event('input', { bubbles: true })); // поле «Новый рецепт» запоминает текст по input
+    if (f.id === 'q') { S.query = ''; save(); }
+    f.focus();
+  },
   open: openRecipe,
   edopen(id) { if (aiEd && aiEd.id !== id) aiEd = null; openEdit(id); },
   edhint(_, el) {

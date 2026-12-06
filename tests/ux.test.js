@@ -138,7 +138,7 @@ test('длинная просьба в поиске — это поиск, а н
   const p = await open({ data: { recipes: [], view: 'search', settings: { key: 'x' } },
     gemini: ({ kind }) => kind === 'json' ? okText('[]') : okText('Курица с рисом…') });
   await p.fill('#q', 'хочу что-нибудь на ужин из курицы и риса, чтобы было быстро, не больше получаса, и без молочных продуктов пожалуйста');
-  await p.click('#sf button'); await p.waitForFunction(() => !document.querySelector('.busy'));
+  await p.click('#sf .btn.primary'); await p.waitForFunction(() => !document.querySelector('.busy'));
   assert.ok(p.calls.some(c => c.includes('google_search')), 'искали в интернете: ' + p.calls.join(', '));
   assert.ok(!(await p.textContent('#main')).includes('В тексте не нашлось рецепта'));
   assert.deepEqual(p.errs, []);
@@ -185,6 +185,32 @@ test('порции: «−» неактивна на 1; «Снять отметк
   assert.equal((await state(p)).list.items[0].done, false);
   await p.waitForSelector('#toast.show.act'); await p.click('#toast button');
   assert.equal((await state(p)).list.items[0].done, true);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('крестик «Очистить» в поле поиска и в поле ссылки «Новый рецепт»', async () => {
+  const p = await open({ data: { recipes: [], query: 'борщ', settings: { key: 'k', model: '' } } });
+  const btn = '#sf .clear-btn';
+  assert.ok(await p.isVisible(btn), 'в поле есть текст — крестик виден');
+  await p.click(btn);
+  assert.equal(await p.inputValue('#q'), '');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'q', 'фокус остаётся в поле');
+  assert.equal(await p.evaluate(() => window.__cub.state.query), '');
+  assert.ok(!(await p.isVisible(btn)), 'поле пустое — крестика нет');
+  await p.fill('#q', 'щи');
+  assert.ok(await p.isVisible(btn));
+  // «Новый рецепт»
+  await go(p, 'recipes');
+  await p.click('[data-act=addrec]');
+  const b2 = '#dlg .clear-btn';
+  assert.ok(!(await p.isVisible(b2)));
+  await p.fill('#at', 'https://example.com/recipe');
+  assert.ok(await p.isVisible(b2));
+  await p.click(b2);
+  assert.equal(await p.inputValue('#at'), '');
+  assert.equal(await p.evaluate(() => window.__cub.add.text), '', 'текст не вернётся после перерисовки');
+  assert.ok(await p.evaluate(() => document.querySelector('#dlg').open), 'окно не закрылось');
   assert.deepEqual(p.errs, []);
   await p.close();
 });

@@ -112,7 +112,7 @@ test('рецепт по ссылке: url_context, а если не поддер
   for (const urlCtx of [true, false]) {
     const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
       kind === 'json' ? ok(JSON.stringify(PARSED)) : kind === 'url_context' && !urlCtx ? fail(400, 'Tool url_context is not supported') : ok('Шарлотка…') });
-    await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button'); await idle(p);
+    await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf .btn.primary'); await idle(p);
     assert.equal((await state(p)).results[0].title, 'Шарлотка');
     assert.equal((await state(p)).results[0].url, 'https://eda.ru/recepty/123');
     assert.ok(p.calls.some(c => c.includes(urlCtx ? 'url_context→200' : 'google_search→200')), p.calls.join(', '));
@@ -284,7 +284,7 @@ test('по ссылке кончился лимит — попытки прек�
 test('долгий разбор можно отменить', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
-  await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf button');
+  await p.fill('#q', 'https://eda.ru/recepty/123'); await p.click('#sf .btn.primary');
   await p.waitForSelector('#main .busy');
   assert.ok(!(await p.$('#dlg[open]')), 'из поиска индикатор — сверху, без окна');
   await p.click('#main .busy [data-act=cancelrun]');
@@ -403,7 +403,7 @@ test('«Добавить рецепт» на пустых «Рецептах»; 
   await go(p, 'search');
   assert.equal(await p.$('#paste, #pt'), null);
   await p.fill('#q', 'Шарлотка: яйца 4 шт, сахар 1 стакан, мука 1 стакан, яблоки 4 шт. Взбить яйца с сахаром, добавить муку, выложить яблоки.');
-  await p.click('#sf button');
+  await p.click('#sf .btn.primary');
   await idle(p);
   assert.ok(p.calls.every(c => !c.includes('google_search')), 'не поиск: ' + p.calls.join(', '));
   assert.equal((await state(p)).resultsInfo.from, 'text');

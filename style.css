@@ -109,6 +109,14 @@ input[type=search],input[type=text],input[type=password],textarea,select{width:1
 input:focus,textarea:focus,select:focus{outline:none;border-color:color-mix(in srgb,var(--accent-2) 55%,transparent);
   box-shadow:0 0 0 4px color-mix(in srgb,var(--accent-2) 14%,transparent)}
 textarea{min-height:140px;resize:vertical}
+/* поле с крестиком «Очистить» (поиск, «Новый рецепт») */
+.clearable{position:relative;flex:1;min-width:0}
+.clearable>input,.clearable>textarea{padding-right:44px}
+.clearable>input::-webkit-search-cancel-button{display:none;-webkit-appearance:none}
+.clear-btn{position:absolute;top:1px;right:1px;width:44px;height:44px;border:0;border-radius:12px;background:transparent;
+  color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.clear-btn:active{background:var(--soft);color:var(--accent-2)}
+.clearable:has(> :placeholder-shown) .clear-btn{display:none}
 select{padding:0 12px}
 
 /* Карточки */
