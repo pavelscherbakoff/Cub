@@ -1,8 +1,10 @@
 // Файлы приложения хранятся на телефоне и работают без интернета.
 // При наличии сети всегда берётся свежая версия с сервера (если сервер отвечает быстрее 4 секунд).
-const CACHE = 'cub-v45';
+const CACHE = 'cub-v46';
 const FILES = ['./', 'index.html', 'style.css', 'ingredients.js', 'app.js', 'gestures.js', 'fonts/golos-cyrillic.woff2', 'fonts/golos-latin.woff2', 'manifest.webmanifest',
-  'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'privacy.html'];
+  'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'privacy.html', 'i18n.js',
+  // английская версия «Menu to Cart»
+  'en/', 'en/index.html', 'en/en.js', 'en/manifest.webmanifest', 'en/privacy.html'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)

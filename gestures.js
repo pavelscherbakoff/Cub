@@ -4,7 +4,7 @@
 // - Долгое нажатие (или правая кнопка мыши) — меню действий для строки, рецепта, позиции «Продуктов».
 // - Перетаскивание за ручку — порядок категорий «Продуктов» в настройках.
 (() => {
-  const { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat } = window.CubApp;
+  const { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, T } = window.CubApp;
   const $ = s => document.querySelector(s);
   const st = () => window.CubApp.S;
   const ORDER = ['search', 'recipes', 'menu', 'staples', 'list'];
@@ -58,10 +58,10 @@
     const i = listItem(row.dataset.id);
     if (!i || row.dataset.act !== 'tick') return null;
     return {
-      right: { label: i.done ? 'Вернуть' : 'Куплено', run: () => ACTS.tick(i.id) },
+      right: { label: i.done ? T('Вернуть') : T('Куплено'), run: () => ACTS.tick(i.id) },
       left: i.manual
-        ? { label: 'Удалить', cls: '', run: () => withUndo(`Удалено: ${cap(i.name)}`, () => ACTS.delitem(i.id)) }
-        : { label: 'Есть дома', cls: 'home', run: () => withUndo(`Есть дома: ${cap(i.name)}`, () => ACTS.haveall(i.id)) },
+        ? { label: T('Удалить'), cls: '', run: () => withUndo(T('Удалено: {0}', cap(i.name)), () => ACTS.delitem(i.id)) }
+        : { label: T('Есть дома'), cls: 'home', run: () => withUndo(T('Есть дома: {0}', cap(i.name)), () => ACTS.haveall(i.id)) },
     };
   }
 
@@ -176,33 +176,33 @@
     if (el.matches('.buy')) {
       const i = listItem(id); if (!i) return null;
       if (el.dataset.act === 'have') return { title: cap(i.name), items: [
-        ['cart', 'Нужно купить', () => ACTS.haveall(i.id)],
-        ['home', 'Есть дома…', () => ACTS.have(i.id)]] };
+        ['cart', T('Нужно купить'), () => ACTS.haveall(i.id)],
+        ['home', T('Есть дома…'), () => ACTS.have(i.id)]] };
       return { title: cap(i.name), items: [
-        [i.done ? 'undo' : 'check', i.done ? 'Вернуть в покупки' : 'Куплено', () => ACTS.tick(i.id)],
-        !i.manual && ['home', 'Есть дома…', () => ACTS.have(i.id)],
-        !i.manual && ['pin', 'Всегда есть дома', () => ACTS.pantry(i.id)],
-        !i.manual && i.extra && ['minus', `Убрать добавленное (${fmtQty(i.extra, i.unit)})`, () => withUndo('Добавленное убрано', () => ACTS.delextra(i.id)), 'danger'],
-        i.manual && ['trash', 'Удалить из списка', () => withUndo(`Удалено: ${cap(i.name)}`, () => ACTS.delitem(i.id)), 'danger']] };
+        [i.done ? 'undo' : 'check', i.done ? T('Вернуть в покупки') : T('Куплено'), () => ACTS.tick(i.id)],
+        !i.manual && ['home', T('Есть дома…'), () => ACTS.have(i.id)],
+        !i.manual && ['pin', T('Всегда есть дома'), () => ACTS.pantry(i.id)],
+        !i.manual && i.extra && ['minus', T('Убрать добавленное ({0})', fmtQty(i.extra, i.unit)), () => withUndo(T('Добавленное убрано'), () => ACTS.delextra(i.id)), 'danger'],
+        i.manual && ['trash', T('Удалить из списка'), () => withUndo(T('Удалено: {0}', cap(i.name)), () => ACTS.delitem(i.id)), 'danger']] };
     }
     if (el.matches('.item')) {
       const r = st().recipes.find(x => x.id === id); if (!r) return null;
       const inMenu = id in st().menu;
       return { title: r.title, items: [
-        ['open', 'Открыть рецепт', () => ACTS.open(id)],
-        ['edit', 'Изменить с AI', () => ACTS.edopen(id)],
-        [inMenu ? 'minus' : 'plus', inMenu ? 'Убрать из меню' : 'Добавить в меню', () => ACTS.pick(id)],
-        el.dataset.act === 'open' && ['trash', 'Удалить рецепт', () => ACTS.del(id), 'danger']] };
+        ['open', T('Открыть рецепт'), () => ACTS.open(id)],
+        ['edit', T('Изменить с AI'), () => ACTS.edopen(id)],
+        [inMenu ? 'minus' : 'plus', inMenu ? T('Убрать из меню') : T('Добавить в меню'), () => ACTS.pick(id)],
+        el.dataset.act === 'open' && ['trash', T('Удалить рецепт'), () => ACTS.del(id), 'danger']] };
     }
     const sid = el.querySelector('.stname').dataset.id;
     const it = st().staples.items.find(x => x.id === sid); if (!it) return null;
     const c = stCat(it.cat), picked = !!st().picks[sid];
     return { title: cap(it.name), items: [
-      picked ? ['minus', 'Не покупать', () => { delete st().picks[sid]; save(); render(); }]
-        : ['plus', c.count ? `Купить${it.usual ? ' ' + fmtSt(it.usual, it.unit) : ''}` : 'Купить',
+      picked ? ['minus', T('Не покупать'), () => { delete st().picks[sid]; save(); render(); }]
+        : ['plus', c.count && it.usual ? T('Купить {0}', fmtSt(it.usual, it.unit)) : T('Купить'),
           () => c.count ? ACTS.stqty(sid, { dataset: { d: '1' } }) : ACTS.stcheck(sid)],
-      ['edit', 'Изменить', () => ACTS.stedit(sid)],
-      ['trash', 'Удалить позицию', () => ACTS.stdel(sid), 'danger']] };
+      ['edit', T('Изменить'), () => ACTS.stedit(sid)],
+      ['trash', T('Удалить позицию'), () => ACTS.stdel(sid), 'danger']] };
   }
 
   function openMenu(el) {
