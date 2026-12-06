@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 55;
+const VERSION = 56;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -607,7 +607,16 @@ function pageText(html) {
   const main = doc.querySelector('[itemtype*="Recipe"], article, main') || doc.body;
   return main ? main.textContent.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 20000) : '';
 }
-async function importUrl(url) {
+// Слова из адреса страницы, по которым можно понять блюдо: «/recipes/homemade_pepperoni_pizza/» → homemade, pepperoni, pizza.
+// Номера, служебные слова и случайные коды коротких ссылок (bit.ly/3xKqZ) не в счёт.
+const URL_STOP = /^(www|https?|com|org|net|html?|php|aspx?|amp|index|recipes?|recepty?|recept\w*|retsept\w*|rezept\w*|receta\w*|blog|posts?|food|cooking|kitchen|category|page|print|item|view|share|utm\w*|source|medium|campaign|ref)$/i;
+function dishWords(url) {
+  let s = '';
+  try { const u = new URL(url); s = decodeURIComponent(u.pathname + ' ' + [...u.searchParams.values()].join(' ')); } catch (e) { return []; }
+  return s.split(/[^\p{L}]+/u).filter(w => w.length >= 3 && !URL_STOP.test(w) && !/\p{Ll}\p{Lu}/u.test(w) && /[aeiouyаеёиоуыэюя]/i.test(w));
+}
+// hint — то, что пришло вместе со ссылкой (заголовок страницы из «Поделиться» или название, дописанное к ссылке)
+async function importUrl(url, hint = '') {
   const ask = how => EN ? `${how} ${url} and write out the recipe from that page in full: title; website; number of servings; cooking time; the FULL ingredient list with exact quantities and units; cooking steps. Write in English. Do not make anything up. If the page could not be opened or has no recipe, reply only "${NO_RECIPE}".`
     : `${how} ${url} и выпиши рецепт с этой страницы полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если открыть страницу не удалось или на ней нет рецепта — ответь только «${NO_RECIPE}».`;
   const log = [];
@@ -671,15 +680,22 @@ Write it out in full: title; website; number of servings; cooking time; the FULL
 Выпиши его полностью: название; сайт; число порций; время приготовления; ПОЛНЫЙ список ингредиентов с точными количествами и единицами; шаги приготовления. Пиши по-русски. Ничего не придумывай. Если ничего не нашлось — ответь только «${NO_RECIPE}».`, { google_search: {} });
     similar = !!text;
   }
+  const named = hint || dishWords(url).length;
+  if (!text && toolsOff && !named) {
+    log.push(T('В ссылке нет названия блюда'));
+    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Откройте страницу, скопируйте текст рецепта и вставьте его сюда — или допишите к ссылке название блюда, например: «шарлотка https://…».'));
+    e.raw = log.join('\n');
+    throw e;
+  }
   if (!text && toolsOff) {
     // 5. Поиск и чтение страниц для ключа недоступны: Gemini пишет рецепт этого блюда по названию из адреса,
     // из своих знаний. Это не текст страницы — так и пишем в результате (from: 'memory').
     step(T('Поиск Google для вашего ключа недоступен — Gemini пишет рецепт этого блюда по названию из ссылки…'));
     let res;
     try {
-      res = await toJson(EN ? `The address ${url} (website ${host}) is a recipe page; the words in the address tell which dish it is. The page cannot be opened and the internet cannot be searched right now. Write the classic recipe of this dish from your own knowledge, the way it is usually made, with real proportions. Write in English. If the dish cannot be understood from the address, return an empty array.
+      res = await toJson(EN ? `The address ${url} (website ${host}) is a recipe page; the words in the address tell which dish it is. The page cannot be opened and the internet cannot be searched right now. ${hint ? `The user describes it as: "${hint}". ` : ''}Write the classic recipe of this dish from your own knowledge, the way it is usually made, with real proportions. Write in English. Judge only by the words${hint ? ' above and' : ''} in the address, never guess from numbers or codes: if the dish cannot be understood, return an empty array.
 servings — number of servings. source — "Gemini". url — an empty string.`
-        : `Адрес ${url} (сайт ${host}) — страница с рецептом; слова в адресе подскажут, какое это блюдо (часто это русские слова латиницей). Открыть страницу и искать в интернете сейчас нельзя. Напиши классический рецепт этого блюда из своих знаний — как его обычно готовят, с реальными пропорциями. Пиши по-русски. Если по адресу нельзя понять, какое это блюдо, верни пустой массив.
+        : `Адрес ${url} (сайт ${host}) — страница с рецептом; слова в адресе подскажут, какое это блюдо (часто это русские слова латиницей). Открыть страницу и искать в интернете сейчас нельзя. ${hint ? `Пользователь подписал её так: «${hint}». ` : ''}Напиши классический рецепт этого блюда из своих знаний — как его обычно готовят, с реальными пропорциями. Пиши по-русски. Суди только по словам${hint ? ' подписи и' : ''} адреса, по номерам и кодам не угадывай: если нельзя понять, какое это блюдо, верни пустой массив.
 servings — число порций. source — «Gemini». url — пустая строка.`, 'memory', { timeoutRetry: 1 });
     } catch (e) {
       if (e instanceof GemErr && e.status === 429) throw limitErr(e);
@@ -695,6 +711,9 @@ servings — число порций. source — «Gemini». url — пуста�
       return { res, similar: 'memory' };
     }
     log.push(T('По адресу Gemini не понял, какое это блюдо'));
+    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Откройте страницу, скопируйте текст рецепта и вставьте его сюда — или допишите к ссылке название блюда, например: «шарлотка https://…».'));
+    e.raw = log.join('\n');
+    throw e;
   }
   if (!text) {
     const e = new Error(T('Не удалось прочитать рецепт по этой ссылке. Откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».'));
@@ -2217,10 +2236,12 @@ const looksLikeRecipe = t => t.length >= 100 && (t.match(QTY_RE) || []).length >
 // Ссылка → читаем страницу; иначе разбираем как текст рецепта
 function parseInput(t, at = '') {
   const m = t.match(URL_RE);
-  const onlyUrl = m && t.replace(m[0], '').trim().length < 40;
+  // рядом со ссылкой — короткая подпись без количеств (заголовок страницы, название блюда): это подсказка, а не текст рецепта
+  const rest = m ? t.replace(m[0], '').replace(/\s+/g, ' ').trim() : '';
+  const onlyUrl = m && (rest.length < 40 || (rest.length < 160 && !(rest.match(QTY_RE) || []).length));
   if (onlyUrl) {
     return run(T('Читаю рецепт по ссылке… Обычно это 10–30 секунд.'), async () => {
-      const { res, similar } = await importUrl(m[0]);
+      const { res, similar } = await importUrl(m[0], rest.replace(/^[\s\-–—:|,.]+|[\s\-–—:|,.]+$/g, ''));
       if (!res.length) throw new Error(T('На странице не нашлось рецепта с ингредиентами.'));
       done(res, similar === 'memory' ? 'memory' : similar ? 'similar' : 'url');
     }, at);
@@ -2315,7 +2336,8 @@ offerBackup().catch(() => {});
     history.replaceState(null, '', location.pathname);
     S.view = 'recipes';
     const m = shared.match(URL_RE);
-    addSt.mode = 'paste'; addSt.text = m ? m[0] : shared;
+    const title = (p.get('title') || '').trim();
+    addSt.mode = 'paste'; addSt.text = m ? (title && !URL_RE.test(title) && title.length < 120 ? `${title} ${m[0]}` : m[0]) : shared;
     render(); openAdd();
     if (S.settings.key) parseInput(addSt.text, 'add');
   }
@@ -2339,5 +2361,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // для жестов (gestures.js): только то, что нужно интерфейсу
 window.CubApp = { ACTS, go, render, save, toast, esc, cap, fmtQty, fmtSt, stCat, T, get S() { return S; } };
 // для тестов
-window.__cub = { get add() { return addSt; }, manualRecipe, backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, unitSys, askUnit, get state() { return S; } };
+window.__cub = { get add() { return addSt; }, manualRecipe, backupNow, bkList, exportData, importData, addStaples, buildList, fmtQty, normUnit, cleanRecipe, parseManual, needOf, listText, unitSys, askUnit, dishWords, get state() { return S; } };
 }

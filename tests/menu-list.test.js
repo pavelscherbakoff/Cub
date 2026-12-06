@@ -272,7 +272,7 @@ test('по ссылке кончился лимит — попытки прек�
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
     kind === 'url_context' ? HANG : fail(429, 'You exceeded your current quota') });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 1500; });
-  await pasteUrl(p, 'https://menunedeli.ru/recipe/x/');
+  await pasteUrl(p, 'https://menunedeli.ru/recipe/pelmeni/');
   await idle(p);
   const e = await p.textContent('#dlg .err');
   assert.match(e, /напрямую не удалось, а бесплатный лимит Gemini закончился/);
@@ -349,6 +349,44 @@ test('разбор в JSON на Gemini 3+ — с малым «обдумыван
   await p.close();
 });
 
+test('поиск недоступен, а в ссылке нет названия блюда — Gemini не гадает, просим текст или название', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
+    kind === 'url_context' ? HANG : kind === 'json' ? ok(JSON.stringify(PARSED)) : fail(429, 'You exceeded your current quota') });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 800; });
+  await pasteUrl(p, 'https://eda.ru/recepty/123456?utm_source=share');
+  await idle(p);
+  assert.match(await p.textContent('#dlg .err'), /По самой ссылке не понять, какое это блюдо[\s\S]*допишите к ссылке название/);
+  assert.equal(p.calls.filter(c => c.includes('/json')).length, 0, 'рецепт «из головы» не запрашиваем: ' + p.calls.join(', '));
+  assert.deepEqual((await added(p)) || [], []);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('ссылка с подписью «Шарлотка https://…/123»: подпись — подсказка, рецепт по ней', async () => {
+  const prompts = [];
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => {
+    prompts.push(prompt);
+    return kind === 'url_context' ? HANG : kind === 'json' ? ok(JSON.stringify(PARSED)) : fail(429, 'You exceeded your current quota');
+  } });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 800; });
+  await pasteUrl(p, 'Шарлотка с яблоками — пошаговый рецепт | Едим дома https://eda.ru/recepty/123456');
+  await idle(p);
+  assert.ok(prompts.some(t => /подписал её так: «Шарлотка с яблоками — пошаговый рецепт \| Едим дома»/.test(t)), prompts.join('\n---\n').slice(0, 600));
+  assert.ok((await added(p))[0], 'рецепт добавлен');
+  assert.equal((await added(p))[0].url, 'https://eda.ru/recepty/123456');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('слова блюда из адреса: номера, служебные слова и коды коротких ссылок не в счёт', async () => {
+  const p = await open({ data: { recipes: [] } });
+  const w = await p.evaluate(() => ['https://www.simplyrecipes.com/recipes/homemade_pepperoni_pizza/', 'https://eda.ru/recepty/123456?utm_source=share',
+    'https://bit.ly/3xKqZ9w', 'https://vk.cc/cKzQbR', 'https://menunedeli.ru/recipe/pelmeni-domashnie/', 'https://povar.ru/recipes/%D1%88%D0%B0%D1%80%D0%BB%D0%BE%D1%82%D0%BA%D0%B0-1.html']
+    .map(u => window.__cub.dishWords(u).join(' ')));
+  assert.deepEqual(w, ['homemade pepperoni pizza', '', '', '', 'pelmeni domashnie', 'шарлотка']);
+  await p.close();
+});
+
 test('долгий разбор можно отменить', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
@@ -368,7 +406,7 @@ test('«Поделиться» с Android открывает «Новый рец
     url: APP + '?title=Шарлотка&text=' + encodeURIComponent('Смотри рецепт https://eda.ru/sharlotka-123') });
   await idle(p);
   assert.equal((await state(p)).view, 'recipes');
-  assert.equal(await p.inputValue('#dlg #at'), 'https://eda.ru/sharlotka-123');
+  assert.equal(await p.inputValue('#dlg #at'), 'Шарлотка https://eda.ru/sharlotka-123', 'заголовок страницы — рядом со ссылкой: по нему понятно блюдо');
   assert.equal((await added(p))[0].title, 'Шарлотка');
   assert.ok(await p.isVisible('#dlg [data-act=addsave]'));
   assert.ok(!p.url().includes('?'), 'параметры убраны из адреса');
