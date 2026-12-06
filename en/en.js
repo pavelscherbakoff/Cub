@@ -31,6 +31,7 @@
     // общее
     'Вернуть': 'Undo',
     'Очистить': 'Clear',
+    'Форма очищена': 'Form cleared',
     'по вкусу': 'to taste',
     'Без названия': 'Untitled',
     'Нет ключа Gemini. Откройте настройки (шестерёнка вверху) и вставьте ключ.': 'No Gemini key. Open Settings (the gear at the top) and paste your key.',

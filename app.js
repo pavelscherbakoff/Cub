@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 50;
+const VERSION = 51;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -195,8 +195,13 @@ const portions = n => `${n} ${plural(n, 'порция', 'порции', 'пор�
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 let toastT;
 // undo — необязательная функция для кнопки «Вернуть»
+let toastEl = null; // само уведомление: пока открыто окно, оно лежит внутри окна (см. ниже), а окно перерисовывается
 function toast(msg, undo) {
-  const t = $('#toast');
+  const t = toastEl = toastEl || $('#toast');
+  // Открытое модальное окно делает всё вокруг неактивным — кнопку «Вернуть» нельзя было бы нажать.
+  // Поэтому, пока окно открыто, уведомление — внутри него (и в верхнем слое, см. showPopover), иначе — в body.
+  const dlg = $('#dlg'), host = dlg && dlg.open ? dlg : document.body;
+  if (t.parentNode !== host) host.append(t);
   t.textContent = '';
   const m = document.createElement('span'); m.className = 'msg'; m.textContent = msg; t.append(m);
   t.classList.toggle('act', !!undo);
@@ -209,6 +214,12 @@ function toast(msg, undo) {
   // внизу закреплена кнопка («В список покупок») — уведомление над ней, а не поверх
   const st = $('#main .sticky'), r = st && !document.body.classList.contains('kb') && st.getBoundingClientRect();
   t.style.bottom = r && r.height && r.bottom > innerHeight - 200 ? `${Math.round(innerHeight - r.top + 8)}px` : '';
+  // открытое окно (dialog) лежит в «верхнем слое» и закрыло бы уведомление: показываем его поверх, тоже в верхнем слое
+  if (t.showPopover) try {
+    if (!t.popover) t.popover = 'manual';
+    if (t.matches(':popover-open')) t.hidePopover();
+    t.showPopover();
+  } catch (e) { /* старый браузер — как раньше */ }
   t.classList.add('show');
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), undo ? 5000 : 2600);
 }
@@ -1655,7 +1666,8 @@ function openAdd() {
   <textarea id="mi" placeholder="${T('Творог 500 г&#10;Яйца 2 шт&#10;Мука 4 ст. л.&#10;Соль по вкусу')}">${F('mi', 'ings')}</textarea>
   <label class="f" for="mp">${T('Как готовить')} <small class="q">${T('— необязательно, шаг в строке')}</small></label>
   <textarea id="mp" placeholder="${T('Смешать творог с яйцами&#10;Обжарить с двух сторон')}">${F('mp', 'steps')}</textarea>
-  <div class="row"><button class="btn primary" data-act="addmanual">${T('Сохранить')}</button><button class="btn" data-act="close">${T('Отмена')}</button></div>`;
+  <div class="row"><button class="btn primary" data-act="addmanual">${T('Сохранить')}</button><button class="btn" data-act="close">${T('Отмена')}</button>
+    <button class="btn" data-act="addclear">${T('Очистить')}</button></div>`;
   d.innerHTML = `<div class="dlg" data-add>
   <h3 tabindex="-1" autofocus>${T('Новый рецепт')}</h3>
   ${seg}
@@ -1835,6 +1847,17 @@ const ACTS = {
     save(); $('#dlg').close(); render(); toast(T('Рецепт сохранён'));
   },
   cancelrun() { if (runCtl) runCtl.abort(); },
+  addclear() {
+    const old = { ...addSt.m };
+    addSt.m = { title: '', dish: '', servings: '', ings: '', steps: '' };
+    delete $('#dlg').dataset.dirty;
+    openAdd();
+    if ($('#mt')) $('#mt').focus();
+    toast(T('Форма очищена'), () => {
+      addSt.m = old;
+      if ($('#dlg').open && $('#dlg [data-add]') && addSt.mode === 'manual') openAdd();
+    });
+  },
   clearfield(_, el) {
     const f = document.getElementById(el.dataset.for);
     if (!f) return;
@@ -2228,7 +2251,10 @@ document.addEventListener('change', e => {
 });
 // Касание мимо окна закрывает его — кроме окна, где уже что-то ввели (закрыть — «Отмена» или «Назад»)
 $('#dlg').addEventListener('input', () => { $('#dlg').dataset.dirty = '1'; });
-$('#dlg').addEventListener('close', () => { delete $('#dlg').dataset.dirty; });
+$('#dlg').addEventListener('close', () => {
+  delete $('#dlg').dataset.dirty;
+  if (toastEl && toastEl.parentNode !== document.body) document.body.append(toastEl); // уведомление — обратно из окна
+});
 $('#dlg').addEventListener('click', e => {
   if (e.target.id !== 'dlg') return;
   if (e.target.dataset.dirty && e.target.querySelector('input:not([type=checkbox]),textarea')) return toast(T('Чтобы закрыть без сохранения, нажмите «Отмена»'));

@@ -117,6 +117,8 @@ textarea{min-height:140px;resize:vertical}
   color:var(--muted);display:grid;place-items:center;cursor:pointer}
 .clear-btn:active{background:var(--soft);color:var(--accent-2)}
 .clearable:has(> :placeholder-shown) .clear-btn{display:none}
+/* «Очистить» в ручном вводе рецепта — только когда что-то набрано */
+[data-add]:not(:has(#mt:not(:placeholder-shown),#ms:not(:placeholder-shown),#mi:not(:placeholder-shown),#mp:not(:placeholder-shown))) [data-act=addclear]{display:none}
 select{padding:0 12px}
 
 /* Карточки */
@@ -241,7 +243,7 @@ dialog[open]{animation:pop .2s ease-out}
 
 /* Уведомление (может быть с кнопкой «Вернуть») */
 /* по центру и не шире экрана: длинный текст переносится, «Вернуть» всегда внутри */
-#toast{position:fixed;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:520px;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateY(8px);
+#toast{position:fixed;left:12px;right:12px;top:auto;margin:0 auto;border:0;overflow:visible;width:fit-content;max-width:520px;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateY(8px);
   display:flex;align-items:center;gap:12px;background:#1d242d;color:#fff;
   padding:10px 16px;border-radius:14px;font-size:15px;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92vw;z-index:30;box-shadow:0 10px 30px -10px rgba(0,0,0,.5)}

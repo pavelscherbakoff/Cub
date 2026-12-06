@@ -214,3 +214,35 @@ test('крестик «Очистить» в поле поиска и в пол�
   assert.deepEqual(p.errs, []);
   await p.close();
 });
+
+test('«Новый рецепт» вручную: «Очистить» с «Вернуть»; уведомление видно поверх окна', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: '', model: '' } } });
+  await go(p, 'recipes');
+  await p.click('[data-act=addrec]');
+  const clear = '[data-act=addclear]';
+  assert.ok(!(await p.isVisible(clear)), 'пустая форма — кнопки нет');
+  // пустая форма: подсказка «Напишите название» видна поверх окна
+  await p.click('[data-act=addmanual]');
+  const onTop = () => p.evaluate(() => {
+    const t = document.querySelector('#toast'), r = t.getBoundingClientRect();
+    const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return t.classList.contains('show') && !!e && t.contains(e);
+  });
+  // без кнопки уведомление не ловит касания (pointer-events: none) — проверяем, что оно в верхнем слое
+  assert.ok(await p.evaluate(() => document.querySelector('#toast').matches(':popover-open.show')), 'уведомление не спрятано под окном');
+  await p.fill('#mt', 'Сырники');
+  await p.fill('#mi', 'Творог 500 г\nЯйца 2');
+  await p.fill('#mp', 'Смешать');
+  assert.ok(await p.isVisible(clear));
+  await p.click(clear);
+  for (const id of ['#mt', '#mi', '#mp']) assert.equal(await p.inputValue(id), '');
+  assert.ok(!(await p.isVisible(clear)));
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'mt');
+  assert.ok(await onTop());
+  await p.click('#toast button');
+  assert.equal(await p.inputValue('#mt'), 'Сырники');
+  assert.equal(await p.inputValue('#mi'), 'Творог 500 г\nЯйца 2');
+  assert.ok(await p.evaluate(() => document.querySelector('#dlg').open));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
