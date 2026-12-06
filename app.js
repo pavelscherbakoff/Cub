@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 57;
+const VERSION = 58;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -683,8 +683,8 @@ Write it out in full: title; website; number of servings; cooking time; the FULL
   const named = hint || dishWords(url).length;
   if (!text && toolsOff && !named) {
     log.push(T('В ссылке нет названия блюда'));
-    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Откройте страницу, скопируйте текст рецепта и вставьте его сюда — или допишите к ссылке название блюда, например: «шарлотка https://…».'));
-    e.raw = log.join('\n');
+    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Найдите его по названию на вкладке «Поиск» — или откройте страницу, скопируйте текст рецепта и вставьте его сюда.'));
+    e.raw = log.join('\n'); e.toSearch = true; // под ошибкой — кнопка «Искать по названию»
     throw e;
   }
   if (!text && toolsOff) {
@@ -711,8 +711,8 @@ servings — число порций. source — «Gemini». url — пуста�
       return { res, similar: 'memory' };
     }
     log.push(T('По адресу Gemini не понял, какое это блюдо'));
-    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Откройте страницу, скопируйте текст рецепта и вставьте его сюда — или допишите к ссылке название блюда, например: «шарлотка https://…».'));
-    e.raw = log.join('\n');
+    const e = new Error(T('Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Найдите его по названию на вкладке «Поиск» — или откройте страницу, скопируйте текст рецепта и вставьте его сюда.'));
+    e.raw = log.join('\n'); e.toSearch = true; // под ошибкой — кнопка «Искать по названию»
     throw e;
   }
   if (!text) {
@@ -1356,7 +1356,7 @@ const byDish = () => DISHES.map(c => [c, S.recipes.filter(r => dishOf(r) === c)]
 // ---------- Отрисовка ----------
 const TITLES = { search: 'Поиск рецептов', recipes: 'Мои рецепты', menu: 'Меню', staples: 'Докупить', list: 'Корзина', settings: 'Настройки' };
 const APP_NAME = EN ? 'Menu to Cart' : 'Корзинка рецептов';
-let busy = '', err = '', errRaw = '';
+let busy = '', err = '', errRaw = '', errGo = false; // errGo — под ошибкой кнопка «Искать по названию» (на «Поиск»)
 let busyAt = '', busyStart = 0, busyTick = 0; // busyAt: 'add' — индикатор в окне «Новый рецепт»
 // Окно «Новый рецепт» (вкладка «Рецепты»): mode — 'paste' (текст или ссылка, разбирает Gemini) | 'manual' (вручную, без Gemini).
 // res — разобранные рецепты, ждут «Сохранить»; m — поля ручного ввода. В данных не хранится.
@@ -1373,7 +1373,7 @@ function step(label) {
 
 function errBox() {
   if (!err) return '';
-  return `<div class="err">${esc(err)}${errRaw ? `<details><summary>${T('Подробности от Google')}</summary><small>${esc(errRaw)}</small></details>` : ''}</div>`;
+  return `<div class="err">${esc(err)}${errGo ? `<div class="row"><button class="btn" data-act="gosearch">${T('Искать по названию')}</button></div>` : ''}${errRaw ? `<details><summary>${T('Подробности от Google')}</summary><small>${esc(errRaw)}</small></details>` : ''}</div>`;
 }
 function ingList(ings, f = 1) {
   return `<ul class="ing">${ings.map(i => `<li><span>${esc(cap(i.name))}${i.note ? ` <small class="q">${esc(i.note)}</small>` : ''}</span><span class="q">${esc(fmtQty(i.qty * f, i.unit))}</span></li>`).join('')}</ul>`;
@@ -1523,7 +1523,6 @@ ${seg}
   ${L.dishes.length ? `<div class="meta"><span>${T('Для:')} ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>` : ''}
   <div class="progress"><i style="width:${buy.length ? Math.round(done / buy.length * 100) : 100}%"></i></div>
   <div class="meta"><span>${T('Куплено {0} из {1}', done, buy.length)}</span>${home.length ? `<span>${T('есть дома: {0}', home.length)}</span>` : ''}</div>
-  <p class="hint" style="margin-bottom:0">${T('Свайп вправо — куплено, влево — удалить или «есть дома». Долгое нажатие — все действия.')}</p>
 </div>
 ${html || `<div class="empty"><b>${T('Всё есть дома')}</b>${T('Покупать ничего не нужно.')}</div>`}
 ${home.length ? `<details class="card"><summary>${T('Есть дома, не покупать ({0})', home.length)}</summary>
@@ -1643,7 +1642,7 @@ function go(v, fromBack) {
   const from = S.view;
   if (from !== v) scrollAt[from] = window.scrollY;
   if (v === 'staples' && from !== 'staples') { stOpen = ''; stShow = 'all'; scrollAt.staples = 0; }
-  S.view = v; err = ''; errRaw = ''; if (!busy) busyAt = ''; save(); render();
+  S.view = v; err = ''; errRaw = ''; errGo = false; if (!busy) busyAt = ''; save(); render();
   window.scrollTo(0, from === v ? window.scrollY : scrollAt[v] || 0);
   if (window.CubUI) CubUI.onGo(from, v);
   if (!fromBack) navPush(v);
@@ -1851,7 +1850,7 @@ const editOpen = id => $('#dlg').open && !!document.querySelector(`#dlg [data-ed
 
 // ---------- Действия ----------
 async function run(label, fn, at = '') {
-  busy = label; busyAt = at; busyStart = Date.now(); err = ''; errRaw = '';
+  busy = label; busyAt = at; busyStart = Date.now(); err = ''; errRaw = ''; errGo = false;
   const ctl = runCtl = new AbortController();
   render();
   const show = sel => { const e = $(sel); if (e) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
@@ -1861,7 +1860,7 @@ async function run(label, fn, at = '') {
   busyTick = setInterval(() => document.querySelectorAll('.busy .sec').forEach(e => { e.textContent = busySec(); }), 1000);
   let ok = false;
   try { await fn(); ok = true; }
-  catch (e) { if (!(e instanceof Cancelled)) { err = e.message || String(e); errRaw = e.raw || ''; } }
+  catch (e) { if (!(e instanceof Cancelled)) { err = e.message || String(e); errRaw = e.raw || ''; errGo = !!e.toSearch; } }
   clearInterval(busyTick);
   if (runCtl === ctl) runCtl = null;
   busy = ''; save(); render();
@@ -1880,7 +1879,14 @@ const ACTS = {
       save(); render(); toast(T('Рецепт сохранён'));
     }
   },
-  addrec() { err = ''; errRaw = ''; if (!busy) busyAt = ''; if (!S.settings.key && !addSt.text) addSt.mode = 'manual'; openAdd(); },
+  // из ошибки «по ссылке не понять блюдо» — на «Поиск», поле пустое (там могла остаться ссылка) и с курсором
+  gosearch() {
+    if ($('#dlg').open) $('#dlg').close();
+    if (URL_RE.test(S.query || '')) S.query = '';
+    go('search');
+    const q = $('#q'); if (q) { q.value = S.query || ''; q.focus(); }
+  },
+  addrec() { err = ''; errRaw = ''; errGo = false; if (!busy) busyAt = ''; if (!S.settings.key && !addSt.text) addSt.mode = 'manual'; openAdd(); },
   addmode(_, el) { addSt.mode = el.dataset.k; openAdd(); },
   addkey() { $('#dlg').close(); go('settings'); },
   addparse() {

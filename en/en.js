@@ -63,7 +63,8 @@
     'Страницу прочитать не удалось, поиск Google для вашего ключа недоступен, а написать рецепт по названию Gemini не успел. Попробуйте ещё раз или откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».': 'The page could not be read, Google Search is not available for your key, and Gemini did not manage to write the recipe from the dish name in time. Try again, or open the page, copy the recipe text and paste it in Recipes → Add recipe.',
     'Рецепт по названию': 'Recipe from the name',
     'В ссылке нет названия блюда': 'The link has no dish name in it',
-    'Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Откройте страницу, скопируйте текст рецепта и вставьте его сюда — или допишите к ссылке название блюда, например: «шарлотка https://…».': 'The page could not be read and Google Search is not available for your key. The link itself does not say which dish it is. Open the page, copy the recipe text and paste it here — or add the dish name before the link, for example: “apple pie https://…”.',
+    'Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Найдите его по названию на вкладке «Поиск» — или откройте страницу, скопируйте текст рецепта и вставьте его сюда.': 'The page could not be read and Google Search is not available for your key. The link itself does not say which dish it is. Search for it by name on the Search tab — or open the page, copy the recipe text and paste it here.',
+    'Искать по названию': 'Search by name',
     'Рецепт найден — разбираю ингредиенты…': 'Recipe found — reading the ingredients…',
     'Рецепт на сайте': 'Recipe on the website',
     // данные
@@ -188,7 +189,6 @@
     'Для:': 'For:',
     'Куплено {0} из {1}': '{0} of {1} bought',
     'есть дома: {0}': 'at home: {0}',
-    'Свайп вправо — куплено, влево — удалить или «есть дома». Долгое нажатие — все действия.': 'Swipe right — bought, left — remove or “have at home”. Long press — all actions.',
     'Всё есть дома': 'You have everything',
     'Покупать ничего не нужно.': 'Nothing to buy.',
     'Есть дома, не покупать ({0})': 'At home, don’t buy ({0})',

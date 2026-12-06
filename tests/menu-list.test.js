@@ -355,9 +355,13 @@ test('поиск недоступен, а в ссылке нет названи�
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 800; });
   await pasteUrl(p, 'https://eda.ru/recepty/123456?utm_source=share');
   await idle(p);
-  assert.match(await p.textContent('#dlg .err'), /По самой ссылке не понять, какое это блюдо[\s\S]*допишите к ссылке название/);
+  assert.match(await p.textContent('#dlg .err'), /По самой ссылке не понять, какое это блюдо[\s\S]*на вкладке «Поиск»/);
   assert.equal(p.calls.filter(c => c.includes('/json')).length, 0, 'рецепт «из головы» не запрашиваем: ' + p.calls.join(', '));
   assert.deepEqual((await added(p)) || [], []);
+  await p.click('#dlg .err [data-act=gosearch]');
+  assert.equal((await state(p)).view, 'search', 'кнопка ведёт на «Поиск»');
+  assert.equal(await p.$('#dlg[open]'), null, 'окно закрыто');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'q', 'курсор в поле поиска');
   assert.deepEqual(p.errs, []);
   await p.close();
 });
