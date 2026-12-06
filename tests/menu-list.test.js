@@ -303,6 +303,52 @@ test('поиск Google для ключа недоступен (429), обычн
   await p.close();
 });
 
+test('рецепт по названию: первая модель не ответила вовремя — пробуем следующую', async () => {
+  let jsonCalls = 0;
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => {
+    if (kind === 'url_context') return HANG;
+    if (kind !== 'json') return fail(429, 'You exceeded your current quota');
+    return /из своих знаний/.test(prompt) && jsonCalls++ === 0 ? HANG : ok(JSON.stringify(PARSED));
+  } });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 800; });
+  await pasteUrl(p, 'https://www.simplyrecipes.com/recipes/homemade_pepperoni_pizza/');
+  await idle(p);
+  assert.equal(jsonCalls, 2, p.calls.join(', '));
+  assert.ok((await added(p))[0], 'рецепт добавлен со второй модели');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('рецепт по названию: обе модели не ответили — понятная ошибка с подробностями', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) =>
+    kind === 'url_context' || kind === 'json' ? HANG : fail(429, 'You exceeded your current quota') });
+  await p.evaluate(() => { window.CUB_TIMEOUT_MS = 800; });
+  await pasteUrl(p, 'https://www.simplyrecipes.com/recipes/homemade_pepperoni_pizza/');
+  await idle(p);
+  assert.match(await p.textContent('#dlg .err'), /написать рецепт по названию Gemini не успел/);
+  assert.equal(p.calls.filter(c => c.includes('/json→hang')).length, 2, p.calls.join(', '));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('разбор в JSON на Gemini 3+ — с малым «обдумыванием»; модель его не принимает — без него', async () => {
+  const seen = [];
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, models: ['gemini-3-flash-lite', 'gemini-2.5-flash'], gemini: ({ kind, model, body }) => {
+    if (kind !== 'json') return ok('Шарлотка…');
+    const t = body.generationConfig.thinkingConfig;
+    seen.push(model + ':' + (t ? t.thinkingLevel : '-'));
+    if (t) return fail(400, 'Invalid JSON payload: thinking_level is not supported for this model');
+    return ok(JSON.stringify(PARSED));
+  } });
+  await pasteUrl(p, 'https://eda.ru/sharlotka-123');
+  await idle(p);
+  assert.deepEqual(seen.slice(0, 2), ['gemini-3-flash-lite:low', 'gemini-3-flash-lite:-']);
+  assert.ok((await added(p))[0]);
+  assert.equal((await state(p)).noThink['gemini-3-flash-lite'], 1, 'запомнили');
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
 test('долгий разбор можно отменить', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });

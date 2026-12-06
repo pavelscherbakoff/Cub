@@ -60,6 +60,8 @@
     'Поиск Google для вашего ключа недоступен — Gemini пишет рецепт этого блюда по названию из ссылки…': 'Google Search is not available for your key — Gemini is writing a recipe for this dish from the name in the link…',
     'По адресу Gemini не понял, какое это блюдо': 'Gemini could not tell the dish from the address',
     'Страницу прочитать не удалось, а поиск Google для вашего ключа Gemini недоступен. Это рецепт этого блюда от самого Gemini — по названию из ссылки, а не со страницы: сверьте его с оригиналом': 'The page could not be read and Google Search is not available for your Gemini key. This recipe for the dish comes from Gemini itself — based on the name in the link, not the page: compare it with the original',
+    'Страницу прочитать не удалось, поиск Google для вашего ключа недоступен, а написать рецепт по названию Gemini не успел. Попробуйте ещё раз или откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».': 'The page could not be read, Google Search is not available for your key, and Gemini did not manage to write the recipe from the dish name in time. Try again, or open the page, copy the recipe text and paste it in Recipes → Add recipe.',
+    'Рецепт по названию': 'Recipe from the name',
     'Рецепт найден — разбираю ингредиенты…': 'Recipe found — reading the ingredients…',
     'Рецепт на сайте': 'Recipe on the website',
     // данные

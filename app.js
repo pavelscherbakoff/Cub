@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 53;
+const VERSION = 54;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -427,9 +427,9 @@ function needKey() {
 }
 // Запрос к Gemini не может висеть вечно: через LIMIT_MS он прерывается (GemErr 'timeout'),
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
-// url — Gemini открывает страницу: не открылась за 10 с — ищем её через поиск Google
-// url — Gemini открывает страницу сам; бывает и 15–20 с, а поиск Google (следующий шаг) у бесплатного ключа часто недоступен
-const LIMIT_MS = { json: 45000, search: 60000, url: 25000, page: 12000 };
+// url — Gemini открывает страницу сам; бывает и 15–20 с, а поиск Google (следующий шаг) у бесплатного ключа часто недоступен.
+// memory — Gemini пишет целый рецепт по названию блюда (а не разбирает готовый текст) — это дольше.
+const LIMIT_MS = { json: 45000, search: 60000, url: 25000, page: 12000, memory: 75000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Cancelled'); } }
@@ -462,9 +462,10 @@ async function callModel(model, body, kind = 'json') {
   lastMeta = c.groundingMetadata || null;
   return text;
 }
-async function gemini(body, kind = 'json', limit = kind) {
+// opts.timeoutRetry — сколько раз после «нет ответа» попробовать следующую модель (по умолчанию сразу ошибка)
+async function gemini(body, kind = 'json', limit = kind, opts = {}) {
   needKey();
-  let last, tries = 0;
+  let last, tries = 0, spare = opts.timeoutRetry || 0;
   const limits = []; // лимиты моделей, на которых он кончился
   const log = [];    // что ответила каждая модель — в «Подробности от Google»
   const chain = await modelChain(kind);
@@ -473,12 +474,20 @@ async function gemini(body, kind = 'json', limit = kind) {
     if (tries >= 6 || log.length >= 12) break;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const t = await callModel(m, body, limit);
+        // Gemini 3+ по умолчанию долго «думает»; для разбора рецепта в JSON хватает малого — так в разы быстрее.
+        // Если модель такую настройку не принимает (400 про thinking) — запоминаем и шлём без неё.
+        const think = kind === 'json' && /^gemini-([3-9]|\d\d)/.test(m) && !(S.noThink || {})[m];
+        const t = await callModel(m, think ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } } : body, limit);
         lastModel = m;
         S.okModel = { ...(S.okModel || {}), [kind]: m };
         return t;
       }
       catch (e) {
+        if (e instanceof GemErr && e.status === 400 && /thinking/i.test(e.raw) && !(S.noThink || {})[m]) {
+          S.noThink = { ...(S.noThink || {}), [m]: 1 }; save();
+          attempt--; continue;
+        }
+        if (e instanceof GemErr && e.status === 'timeout' && spare > 0) { spare--; tries++; last = e; log.push(`${m}: ${T('нет ответа')}`); break; }
         if (!(e instanceof GemErr) || e.fatal || e.status === 'timeout') throw e; // долго ждали — другие модели не пробуем
         if (e.status === 503 || e.status === 500 ? attempt === 1 : true) log.push(`${m}: ${e.status} ${e.raw.replace(/\s+/g, ' ').replace(/ For more information on this error.*?(?=\* |Quota|$)/, ' ').trim().slice(0, 500)}${e.q.ids ? ` [${e.q.ids}]` : ''}`);
         // у бесплатного ключа этой модели нет («limit: 0») или Google её больше не даёт (404 «no longer available»):
@@ -532,11 +541,11 @@ function knownNames() {
   return EN ? `\n- Product names already in use: ${names.join('; ')}. If it is the same product, write the name EXACTLY the same way. Do not merge different products (butter and vegetable oil, sugar and powdered sugar, onion and green onion are different).`
     : `\n- Уже известные названия продуктов: ${names.join('; ')}. Если продукт тот же самый — пиши название ТОЧНО так же. Разные продукты не объединяй (сливочное и растительное масло, сахар и сахарная пудра, лук и зелёный лук — разные).`;
 }
-async function toJson(task) {
+async function toJson(task, limit = 'json', opts) {
   const out = await gemini({
     ...user(task + '\n' + RULES + knownNames() + (EN ? `\n- dish: dish category from the list. Soup, stew, chili, chowder → "Soups"; a main dish of beef, pork, lamb, ground meat → "Meat"; chicken, turkey, duck → "Poultry"; fish and seafood → "Fish"; pancakes, oatmeal, eggs, omelets → "Breakfast"; pies, bread, pizza, muffins → "Baking"; anything sweet → "Desserts".` : `\n- dish: категория блюда из списка. Суп, борщ, щи → «Супы»; основное блюдо из говядины, свинины, баранины, фарша → «Мясо»; из курицы, индейки, утки → «Птица»; из рыбы и морепродуктов → «Рыба»; каши, омлеты, сырники → «Завтраки»; пироги, блины, пицца, хлеб → «Выпечка»; сладкое → «Десерты».`)),
     generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
-  }, 'json');
+  }, 'json', limit, opts);
   let arr;
   try { arr = JSON.parse(out); } catch (e) { throw new Error(T('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.')); }
   if (!Array.isArray(arr)) arr = [arr];
@@ -671,9 +680,14 @@ Write it out in full: title; website; number of servings; cooking time; the FULL
       res = await toJson(EN ? `The address ${url} (website ${host}) is a recipe page; the words in the address tell which dish it is. The page cannot be opened and the internet cannot be searched right now. Write the classic recipe of this dish from your own knowledge, the way it is usually made, with real proportions. Write in English. If the dish cannot be understood from the address, return an empty array.
 servings — number of servings. source — "Gemini". url — an empty string.`
         : `Адрес ${url} (сайт ${host}) — страница с рецептом; слова в адресе подскажут, какое это блюдо (часто это русские слова латиницей). Открыть страницу и искать в интернете сейчас нельзя. Напиши классический рецепт этого блюда из своих знаний — как его обычно готовят, с реальными пропорциями. Пиши по-русски. Если по адресу нельзя понять, какое это блюдо, верни пустой массив.
-servings — число порций. source — «Gemini». url — пустая строка.`);
+servings — число порций. source — «Gemini». url — пустая строка.`, 'memory', { timeoutRetry: 1 });
     } catch (e) {
       if (e instanceof GemErr && e.status === 429) throw limitErr(e);
+      if (e instanceof GemErr && e.status === 'timeout') {
+        const q = new Error(T('Страницу прочитать не удалось, поиск Google для вашего ключа недоступен, а написать рецепт по названию Gemini не успел. Попробуйте ещё раз или откройте страницу, скопируйте текст рецепта и вставьте его в «Рецепты» → «Добавить рецепт».'));
+        q.raw = [...log, `${T('Рецепт по названию')}: ${e.raw || T('нет ответа')}`].join('\n');
+        throw q;
+      }
       throw e;
     }
     if (res.length) {
