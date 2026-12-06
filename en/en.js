@@ -65,6 +65,8 @@
     'В ссылке нет названия блюда': 'The link has no dish name in it',
     'Страницу прочитать не удалось, а поиск Google для вашего ключа недоступен. По самой ссылке не понять, какое это блюдо. Найдите его по названию на вкладке «Поиск» — или откройте страницу, скопируйте текст рецепта и вставьте его сюда.': 'The page could not be read and Google Search is not available for your key. The link itself does not say which dish it is. Search for it by name on the Search tab — or open the page, copy the recipe text and paste it here.',
     'Искать по названию': 'Search by name',
+    'Открываю страницу через сервис приложения…': 'Opening the page through the app service…',
+    'Открыть через сервис приложения': 'Open through the app service',
     'Рецепт найден — разбираю ингредиенты…': 'Recipe found — reading the ingredients…',
     'Рецепт на сайте': 'Recipe on the website',
     // данные

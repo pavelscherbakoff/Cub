@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 59;
+const VERSION = 60;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -429,7 +429,7 @@ function needKey() {
 // а кнопка «Отменить» прерывает текущее действие целиком (runCtl).
 // url — Gemini открывает страницу сам; бывает и 15–20 с, а поиск Google (следующий шаг) у бесплатного ключа часто недоступен.
 // memory — Gemini пишет целый рецепт по названию блюда (а не разбирает готовый текст) — это дольше.
-const LIMIT_MS = { json: 45000, search: 60000, url: 25000, page: 12000, memory: 75000 };
+const LIMIT_MS = { json: 45000, search: 60000, url: 25000, page: 12000, proxy: 15000, memory: 75000 };
 const limitMs = kind => (window.CUB_TIMEOUT_MS || LIMIT_MS[kind] || LIMIT_MS.json);
 let runCtl = null;
 class Cancelled extends Error { constructor() { super('Cancelled'); } }
@@ -573,15 +573,26 @@ const URL_RE = /https?:\/\/[^\s<>"«»]+/i;
 const NO_RECIPE = EN ? 'NO RECIPE' : 'РЕЦЕПТА НЕТ';
 // Страница, скачанная самим телефоном. Получается, только если сайт это разрешает (CORS); иначе — сразу дальше.
 // Возвращает текст рецепта: из разметки schema.org Recipe, а если её нет — видимый текст страницы.
-async function fetchPage(url) {
+// Сервис приложения, который скачивает страницу, когда сайт не даёт сделать это телефону (worker/page.js, Cloudflare).
+// Пустая строка — сервиса нет. В тестах подменяется через window.CUB_PAGE_PROXY.
+const PAGE_PROXY = ''; // адрес после развёртывания worker/page.js, например 'https://cub-page.<имя>.workers.dev/'
+const pageProxy = () => (window.CUB_PAGE_PROXY !== undefined ? window.CUB_PAGE_PROXY : PAGE_PROXY);
+// Текст страницы в нужной кодировке: из заголовка Content-Type или из <meta charset> (старые русские сайты — windows-1251)
+function decodePage(buf, type) {
+  const head = new TextDecoder('latin1').decode(buf.slice(0, 4096));
+  const cs = ((type || '').match(/charset=["']?([\w-]+)/i) || head.match(/<meta[^>]+charset=["']?([\w-]+)/i) || [])[1] || 'utf-8';
+  try { return new TextDecoder(cs).decode(buf); } catch (e) { return new TextDecoder().decode(buf); }
+}
+// via — адрес сервиса приложения: страница скачивается через него
+async function fetchPage(url, via = '') {
   const ctl = new AbortController(), outer = runCtl;
-  const t = setTimeout(() => ctl.abort(), limitMs('page'));
+  const t = setTimeout(() => ctl.abort(), limitMs(via ? 'proxy' : 'page'));
   const stop = () => ctl.abort();
   if (outer) outer.signal.addEventListener('abort', stop);
   try {
-    const r = await fetch(url, { signal: ctl.signal, credentials: 'omit' });
+    const r = await fetch(via ? via + '?url=' + encodeURIComponent(url) : url, { signal: ctl.signal, credentials: 'omit' });
     if (!r.ok) return '';
-    return pageText(await r.text());
+    return pageText(decodePage(await r.arrayBuffer(), r.headers.get('Content-Type')));
   } catch (e) {
     if (outer && outer.signal.aborted) throw new Cancelled();
     return '';
@@ -643,11 +654,18 @@ async function importUrl(url, hint = '') {
     return '';
   };
   const host = hostOf(url);
-  // 1. Телефон сам скачивает страницу (если сайт разрешает), Gemini только разбирает текст — один запрос.
+  // 1. Телефон сам скачивает страницу (если сайт разрешает), а если нет — через сервис приложения (worker/page.js).
+  // Gemini только разбирает текст — один запрос; если на странице есть разметка рецепта (schema.org), она и идёт в разбор.
   // Сторонние прокси (Google Переводчик и т. п.) не используем: это против их условий.
   if (/^https?:\/\//i.test(url)) {
     step(T('Открываю страницу…'));
-    const page = await fetchPage(url);
+    let page = await fetchPage(url);
+    if (page.length <= 80 && pageProxy()) {
+      log.push(T('Открыть с телефона') + ': ' + (page ? T('на странице почти нет текста') : T('сайт не дал открыть')));
+      step(T('Открываю страницу через сервис приложения…'));
+      page = await fetchPage(url, pageProxy());
+      if (page.length <= 80) log.push(T('Открыть через сервис приложения') + ': ' + (page ? T('на странице почти нет текста') : T('сайт не дал открыть')));
+    } else if (page.length <= 80) log.push(T('Открыть с телефона') + ': ' + (page ? T('на странице почти нет текста') : T('сайт не дал открыть')));
     if (page.length > 80) {
       step(T('Страница открыта — разбираю ингредиенты…'));
       try {
@@ -661,7 +679,7 @@ async function importUrl(url, hint = '') {
         if (!(e instanceof GemErr) || e.fatal || e.status === 429) throw e;
         log.push(`${T('Разобрать страницу')}: ${e.status === 'timeout' ? T('нет ответа') : e.message}`);
       }
-    } else log.push(T('Открыть с телефона') + ': ' + (page ? T('на странице почти нет текста') : T('сайт не дал открыть')));
+    }
   }
   // 2. Gemini открывает страницу сам
   step(T('Открываю страницу с рецептом…'));

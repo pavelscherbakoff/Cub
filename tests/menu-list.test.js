@@ -391,6 +391,45 @@ test('слова блюда из адреса: номера, служебные 
   await p.close();
 });
 
+// windows-1251 для теста старых русских сайтов: А–я = 0xC0–0xFF, Ё = 0xA8, ё = 0xB8, — = 0x97
+const cp1251 = s => Buffer.from([...s].map(c => { const k = c.charCodeAt(0); return k < 128 ? k : c === 'Ё' ? 0xA8 : c === 'ё' ? 0xB8 : c === '—' ? 0x97 : k >= 0x410 && k <= 0x44F ? k - 0x410 + 0xC0 : 63; }));
+
+test('сайт не даёт телефону скачать страницу — она скачивается через сервис приложения, разметка рецепта идёт в разбор', async () => {
+  const prompts = [];
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind, prompt }) => { prompts.push(prompt); return kind === 'json' ? ok(JSON.stringify(PARSED)) : HANG; } });
+  const asked = [];
+  await p.route('https://proxy.test/**', r => {
+    asked.push(r.request().url());
+    const page = `<html><head><meta charset="windows-1251"><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Recipe', name: 'Шарлотка с яблоками',
+      recipeYield: '6 порций', recipeIngredient: ['Яблоки — 4 шт', 'Мука — 1 стакан', 'Яйца — 4 шт'], recipeInstructions: [{ '@type': 'HowToStep', text: 'Взбить яйца с сахаром.' }] })}</script></head><body>…</body></html>`;
+    return r.fulfill({ status: 200, headers: { 'Content-Type': 'text/html', 'Access-Control-Allow-Origin': '*' }, body: cp1251(page) });
+  });
+  await p.evaluate(() => { window.CUB_PAGE_PROXY = 'https://proxy.test/'; });
+  await pasteUrl(p, 'https://www.povarenok.ru/recipes/show/12345/');
+  await idle(p);
+  assert.deepEqual(asked, ['https://proxy.test/?url=' + encodeURIComponent('https://www.povarenok.ru/recipes/show/12345/')]);
+  assert.ok(prompts.some(t => /Название: Шарлотка с яблоками[\s\S]*- Мука — 1 стакан[\s\S]*1\. Взбить яйца/.test(t)), 'кодировка windows-1251 прочитана, разметка рецепта — в разборе');
+  assert.equal(p.calls.filter(c => /url_context|google_search/.test(c)).length, 0, 'Gemini страницу не открывал и не искал: ' + p.calls.join(', '));
+  const r = (await added(p))[0];
+  assert.equal(r.url, 'https://www.povarenok.ru/recipes/show/12345/');
+  assert.match(await p.textContent('#dlg'), /Прочитано по ссылке/);
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
+test('сервис приложения тоже не смог — дальше как раньше (Gemini открывает страницу), в подробностях оба шага', async () => {
+  const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: ({ kind }) => kind === 'url_context' ? HANG : fail(429, 'You exceeded your current quota') });
+  await p.route('https://proxy.test/**', r => r.fulfill({ status: 502, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'site answered 403' }));
+  await p.evaluate(() => { window.CUB_PAGE_PROXY = 'https://proxy.test/'; });
+  await pasteUrl(p, 'https://eda.ru/recepty/123456');
+  await idle(p);
+  const raw = await p.textContent('#dlg .err details');
+  assert.match(raw, /Открыть с телефона: сайт не дал открыть[\s\S]*Открыть через сервис приложения: сайт не дал открыть/);
+  assert.ok(p.calls.some(c => c.includes('url_context')));
+  assert.deepEqual(p.errs, []);
+  await p.close();
+});
+
 test('долгий разбор можно отменить', async () => {
   const p = await open({ data: { recipes: [], settings: { key: 'x' } }, gemini: () => HANG });
   await p.evaluate(() => { window.CUB_TIMEOUT_MS = 60000; });
