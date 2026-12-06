@@ -32,7 +32,7 @@ const DISH_GUESS = EN ? L.dishGuess : [
 const guessDish = title => (DISH_GUESS.find(([, re]) => re.test(title)) || [OTHER])[0];
 const LS_KEY = EN ? 'mtc.v1' : 'cub.v1'; // у английской версии свои данные; русская — всегда cub.v1
 const DATA_VERSION = 5; // версия структуры данных — см. MIGRATIONS и CLAUDE.md
-const VERSION = 58;
+const VERSION = 59;
 
 const SCHEMA = {
   type: 'ARRAY',
@@ -1522,11 +1522,11 @@ ${seg}
 <div class="card">
   ${L.dishes.length ? `<div class="meta"><span>${T('Для:')} ${L.dishes.map(d => `${esc(d.title)} (${d.servings})`).join(', ')}</span></div>` : ''}
   <div class="progress"><i style="width:${buy.length ? Math.round(done / buy.length * 100) : 100}%"></i></div>
-  <div class="meta"><span>${T('Куплено {0} из {1}', done, buy.length)}</span>${home.length ? `<span>${T('есть дома: {0}', home.length)}</span>` : ''}</div>
+  <div class="meta"><span>${T('Куплено {0} из {1}', done, buy.length)}</span>${home.length ? `<span>${T('Есть дома: {0}', home.length)}</span>` : ''}</div>
 </div>
 ${html || `<div class="empty"><b>${T('Всё есть дома')}</b>${T('Покупать ничего не нужно.')}</div>`}
 ${home.length ? `<details class="card"><summary>${T('Есть дома, не покупать ({0})', home.length)}</summary>
-  ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? T('всегда есть дома') : T('отмечено для этой корзины')}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
+  ${home.map(i => `<div class="buy" data-act="have" data-id="${i.id}" role="button" tabindex="0"><div class="t">${esc(cap(i.name))}<small>${inPantry(i.name) ? T('Всегда есть дома') : T('Отмечено для этой корзины')}</small></div><span class="q">${i.qty ? esc(fmtQty(i.qty, i.unit)) : ''}</span></div>`).join('')}
 </details>` : ''}
 <div class="row" style="margin-top:16px">
   <button class="btn" data-go="staples">${T('+ Докупить')}</button>
